@@ -592,7 +592,7 @@ function editLine(id, after){
     const o = collect();
     if (!o.order_date || !o.item_name || !o.customer_id) { $("#lerr").textContent="Cần nhập ngày nhận, khách hàng và tên hàng."; return; }
     if (o.customer_status!=="Hủy PO" && o.invoice_mode!=="Không lấy HĐ" && !isStockCust(o.customer_id) && !("invoice_entity" in o ? o.invoice_entity : l.invoice_entity)) { $("#lerr").textContent="Cần chọn Bên xuất (công ty xuất VAT). Chỉ dòng khách Không lấy HĐ mới được để trống."; const e=$('#lf select[name=invoice_entity]'); if (e) { e.focus(); e.style.borderColor="var(--bad)"; } return; }
-    if (o.customer_status!=="Hủy PO" && !n0(o.cost_vn) && !n0(o.cost_cn_ship) && !n0(o.cost_cn_noship)) { $("#lerr").textContent="Cần nhập giá nhập (hàng mua tại VN hoặc China). Hàng Kho TM lấy giá theo Sapo."; return; }
+    if (o.customer_status!=="Hủy PO" && !n0(o.cost_vn) && !n0(o.cost_cn_ship) && !n0(o.cost_cn_noship)) { $("#lerr").textContent="Cần nhập giá nhập (hàng mua tại VN hoặc China). Hàng lấy từ Kho TM cũng bắt buộc nhập giá nhập theo Sapo."; return; }
     if (!id) o.sale_id = isAdmin() ? (custOf(o.customer_id)?.sale_id || S.me.id) : S.me.id;
     const q = id ? sb.from("order_lines").update(o).eq("id",id).select().single() : sb.from("order_lines").insert(o).select().single();
     const { data, error } = await q;
@@ -1318,6 +1318,8 @@ function convertQuote(id){
       <div class="df"><button type="button" class="b p" id="cv_go">Tạo đơn hàng</button></div></form>`;
     if (!dlg.open) dlg.showModal();
     $("#cv_go").onclick = async () => {
+      const miss = lines.map((x,i)=>n0(x.buy)?null:i+1).filter(Boolean);
+      if (miss.length) { $("#cverr").textContent = `Dòng ${miss.join(", ")} chưa có giá mua (cả hàng Kho TM cũng phải nhập giá nhập theo Sapo). Mở phiếu tính giá, điền giá mua rồi chuyển lại.`; return; }
       $("#cv_go").disabled = true;
       const po = $("#cv_po").value.trim()||null, od = $("#cv_date").value||today();
       const rows = lines.map(x => { const qty=n0(x.qty), amt=Math.round(n0(x.price)*qty); return {
