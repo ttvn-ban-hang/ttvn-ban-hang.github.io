@@ -2095,6 +2095,11 @@ function renderAdmin(){
     Lần sao lưu gần nhất: <b>${S.settings?.last_backup?.at ? fmtD(S.settings.last_backup.at.slice(0,10))+" ("+esc(S.settings.last_backup.by||"")+")" : "chưa có"}</b>.</p>
     <div class="bar"><button class="b p" id="bk_x">Tải bản sao lưu Excel</button><button class="b" id="bk_j">Tải bản sao lưu đầy đủ (.json)</button><span id="bk_msg" class="muted"></span></div>
   </div>
+  <div class="card"><h3 style="margin-top:0">Khôi phục từ bản sao lưu</h3>
+    <p class="muted" style="margin-top:0">Dùng khi phần mềm gặp sự cố hoặc lỡ xóa/sửa nhầm. Chọn file <b>.json</b> đã sao lưu, kiểm tra số liệu rồi bấm Khôi phục. Dòng có trong file được ghi lại <b>đúng như lúc sao lưu</b> (ghi đè bản hiện tại cùng mã); dòng tạo sau ngày sao lưu vẫn giữ nguyên. Nên làm lúc không ai đang dùng phần mềm, và tải một bản sao lưu mới trước khi khôi phục.</p>
+    <div class="bar"><label>File sao lưu (.json)<input type="file" id="rs_file" accept=".json,application/json"></label><button class="b" id="rs_read">Đọc file</button></div>
+    <div id="rs_out"></div>
+  </div>
   <div class="card"><h3 style="margin-top:0">Cài đặt chung</h3>
     <div class="bar"><label>Phí mỗi dòng hóa đơn đầu vào (mua China, gợi ý trên phiếu tính giá)<input id="set_fee" type="text" inputmode="decimal" data-money value="${fmtMoney(invFeeDefault())}"></label><button class="b p" id="set_save">Lưu cài đặt</button></div>
   </div>
@@ -2106,6 +2111,7 @@ function renderAdmin(){
   $("#im_go").onclick = importPrepare;
   $("#bk_x").onclick = () => backupAll("xlsx");
   $("#bk_j").onclick = () => backupAll("json");
+  $("#rs_read").onclick = restorePrepare;
   sb.rpc("stamp_status").then(({data}) => ENTITIES.forEach(e => { const r=(data||[]).find(x=>x.company===e), el=$(`[data-st="${e}"]`); if (el) el.innerHTML = r ? `<span class="tag ok">đã có (${fmtD(r.updated_at.slice(0,10))})</span>` : `<span class="tag bad">chưa có</span>`; }));
   $("#main").querySelectorAll("[data-stamp]").forEach(inp => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
@@ -2238,6 +2244,65 @@ async function backupAll(kind){
     msg.textContent = `Đã tải xong: ${num(out.order_lines?.length||0)} dòng hàng, ${num(out.customers?.length||0)} khách, ${num(out.quotes?.length||0)} báo giá.` + (skipped.length ? ` Không tải được: ${skipped.join(", ")}.` : "");
   } catch (e) { msg.textContent = "Lỗi sao lưu: "+e.message; }
   btns.forEach(b=>b.disabled=false);
+}
+
+// ===== Khôi phục =====
+// Thứ tự: khách/NCC trước đơn hàng; báo giá trước đơn (đơn có thể ghi nguồn báo giá); BBGH sau cùng
+const RESTORE_ORDER = [["profiles","Tài khoản (vai trò, tên)",200],["app_settings","Cài đặt",50],["sapo_map","Sapo map",500],["customers","Khách hàng",300],["suppliers","Nhà cung cấp",300],["quotes","Báo giá",15],["order_lines","Đơn hàng",300],["delivery_notes","Biên bản giao hàng",100]];
+let RESTORE = null;
+async function restorePrepare(){
+  const out = $("#rs_out"), file = $("#rs_file").files[0];
+  if (!file) { out.innerHTML = `<p class="err">Chọn file .json trước.</p>`; return; }
+  let bk; try { bk = JSON.parse(await file.text()); } catch { out.innerHTML = `<p class="err">File không đọc được (không phải file .json sao lưu).</p>`; return; }
+  if (!bk?.tables || bk.app!=="TTVINA - BÁN HÀNG") { out.innerHTML = `<p class="err">File này không phải bản sao lưu của phần mềm.</p>`; return; }
+  out.innerHTML = `<p class="muted">Đang so sánh với dữ liệu hiện có…</p>`;
+  // Tài khoản: ghép theo tên đăng nhập (email) để đổi mã người dùng nếu tài khoản đã được tạo lại
+  const { data:profNow } = await pageAll(() => sb.from("profiles").select("id,email,full_name").order("id"));
+  const byEmail = new Map((profNow||[]).map(p=>[(p.email||"").toLowerCase(), p.id]));
+  const idMap = new Map(), missing = [];
+  (bk.tables.profiles||[]).forEach(p => { const nid = byEmail.get((p.email||"").toLowerCase()); if (!nid) missing.push(p); else if (nid!==p.id) idMap.set(p.id, nid); });
+  const counts = {};
+  for (const [t] of RESTORE_ORDER) { if (!bk.tables[t]) continue; const { count } = await sb.from(t).select("*", { count:"exact", head:true }); counts[t] = count ?? "?"; }
+  RESTORE = { bk, idMap, missing };
+  const used = new Set(); ["customers","quotes","order_lines","delivery_notes"].forEach(t => (bk.tables[t]||[]).forEach(r => r.sale_id && used.add(r.sale_id)));
+  const missUsed = missing.filter(p => used.has(p.id));
+  out.innerHTML = `<p>Bản sao lưu lúc <b>${esc(new Date(bk.created_at).toLocaleString("vi-VN"))}</b>.</p>
+    <div class="tw"><table><thead><tr><th></th><th>Phần</th><th class="n">Trong file</th><th class="n">Hiện có</th></tr></thead>
+    <tbody>${RESTORE_ORDER.filter(([t])=>bk.tables[t]).map(([t,name])=>`<tr><td><input type="checkbox" data-rt="${t}" checked></td><td>${name}</td><td class="n">${num(bk.tables[t].length)}</td><td class="n">${counts[t]==="?"?"?":num(counts[t])}</td></tr>`).join("")}</tbody></table></div>
+    ${missing.length ? `<p class="${missUsed.length?"err":"muted"}">Tài khoản trong file chưa có trên phần mềm: <b>${missing.map(p=>esc(p.full_name||p.email)+" ("+esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))+")").join(", ")}</b>. ${missUsed.length?"Hãy tạo lại các tài khoản này (đúng tên đăng nhập) ở mục Người dùng phía trên rồi bấm Đọc file lại; nếu không, dữ liệu của họ không khôi phục được.":"Các tài khoản này không có dữ liệu nên có thể bỏ qua."}</p>` : ""}
+    ${idMap.size ? `<p class="muted">${idMap.size} tài khoản đã được tạo lại: dữ liệu sẽ tự gắn vào tài khoản mới theo tên đăng nhập.</p>` : ""}
+    <div class="bar"><label>Gõ chữ KHOI PHUC để xác nhận<input id="rs_confirm" autocomplete="off" style="width:140px"></label><button class="b d" id="rs_go">Khôi phục</button></div>
+    <div id="rs_log" class="muted"></div>`;
+  $("#rs_go").onclick = restoreRun;
+}
+async function restoreRun(){
+  const log = $("#rs_log"), { bk, idMap, missing } = RESTORE;
+  if ($("#rs_confirm").value.trim().toUpperCase()!=="KHOI PHUC") { log.innerHTML = `<span class="err">Gõ KHOI PHUC vào ô xác nhận trước.</span>`; return; }
+  const pick = new Set([...document.querySelectorAll("[data-rt]")].filter(c=>c.checked).map(c=>c.dataset.rt));
+  const missIds = new Set(missing.map(p=>p.id));
+  const remap = v => typeof v==="string" && idMap.has(v) ? idMap.get(v) : v;
+  $("#rs_go").disabled = true; log.innerHTML = "";
+  const say = h => log.insertAdjacentHTML("beforeend", `<div>${h}</div>`);
+  let ok = true;
+  for (const [t, name, size] of RESTORE_ORDER) {
+    if (!pick.has(t) || !bk.tables[t]) continue;
+    let rows = bk.tables[t].map(r => Object.fromEntries(Object.entries(r).map(([k,v])=>[k, remap(v)])));
+    if (t==="profiles") rows = rows.filter(r => !missIds.has(r.id) && r.id!==S.me.id); // không đổi vai trò của chính mình
+    else rows = rows.filter(r => !r.sale_id || !missIds.has(r.sale_id));
+    const skipped = bk.tables[t].length - rows.length;
+    say(`${name}: đang ghi ${num(rows.length)} dòng…`); const line = log.lastElementChild;
+    let done = 0;
+    for (let i=0; i<rows.length; i+=size) {
+      const { data, error } = await sb.rpc("restore_rows", { p_table:t, p_rows:rows.slice(i,i+size) });
+      if (error) { line.innerHTML = `<span class="err">${name}: lỗi ở dòng ${i+1}–${Math.min(i+size,rows.length)}: ${esc(error.message)}</span>`; ok = false; break; }
+      done += rows.slice(i,i+size).length; line.textContent = `${name}: ${num(done)}/${num(rows.length)}…`;
+    }
+    if (done===rows.length) line.innerHTML = `<span style="color:var(--ok)">✓ ${name}: ${num(done)} dòng${skipped?` (bỏ qua ${skipped} dòng của tài khoản chưa có)`:""}</span>`;
+  }
+  const { error:e2 } = await sb.rpc("restore_finish"); if (e2) { say(`<span class="err">Lỗi hoàn tất: ${esc(e2.message)}</span>`); ok = false; }
+  await loadAll(); S._quotes = null; S._dnotes = null;
+  say(ok ? `<b style="color:var(--ok)">Khôi phục xong.</b> Bấm sang các tab để kiểm tra dữ liệu.` : `<b class="err">Khôi phục chưa trọn vẹn.</b> Chụp màn hình này gửi Claude để xử lý.`);
+  $("#rs_go").disabled = false;
 }
 
 // ===== Nhập dữ liệu cũ =====
