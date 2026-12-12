@@ -2095,6 +2095,11 @@ function renderAdmin(){
     Lần sao lưu gần nhất: <b>${S.settings?.last_backup?.at ? fmtD(S.settings.last_backup.at.slice(0,10))+" ("+esc(S.settings.last_backup.by||"")+")" : "chưa có"}</b>.</p>
     <div class="bar"><button class="b p" id="bk_x">Tải bản sao lưu Excel</button><button class="b" id="bk_j">Tải bản sao lưu đầy đủ (.json)</button><span id="bk_msg" class="muted"></span></div>
   </div>
+  <div class="card"><h3 style="margin-top:0">Đối chiếu dữ liệu</h3>
+    <p class="muted" style="margin-top:0">So sánh dữ liệu đang có trên phần mềm với một file sao lưu gốc (Excel hoặc .json tải ở mục Sao lưu): từng dòng theo mã, từng cột. Dùng sau khi khôi phục để chắc dữ liệu đã về đủ và đúng, hoặc để xem từ lần sao lưu đến nay có gì thay đổi.</p>
+    <div class="bar"><label>File sao lưu gốc (.xlsx hoặc .json)<input type="file" id="cmp_file" accept=".xlsx,.json,application/json"></label><button class="b p" id="cmp_go">Chạy đối chiếu</button></div>
+    <div id="cmp_out"></div>
+  </div>
   <div class="card"><h3 style="margin-top:0">Khôi phục từ bản sao lưu</h3>
     <p class="muted" style="margin-top:0">Dùng khi phần mềm gặp sự cố hoặc lỡ xóa/sửa nhầm. Chọn file <b>.json</b> đã sao lưu, kiểm tra số liệu rồi bấm Khôi phục. Dòng có trong file được ghi lại <b>đúng như lúc sao lưu</b> (ghi đè bản hiện tại cùng mã); dòng tạo sau ngày sao lưu vẫn giữ nguyên. Nên làm lúc không ai đang dùng phần mềm, và tải một bản sao lưu mới trước khi khôi phục.</p>
     <div class="bar"><label>File sao lưu (.json)<input type="file" id="rs_file" accept=".json,application/json"></label><button class="b" id="rs_read">Đọc file</button></div>
@@ -2112,6 +2117,7 @@ function renderAdmin(){
   $("#bk_x").onclick = () => backupAll("xlsx");
   $("#bk_j").onclick = () => backupAll("json");
   $("#rs_read").onclick = restorePrepare;
+  $("#cmp_go").onclick = compareRun;
   sb.rpc("stamp_status").then(({data}) => ENTITIES.forEach(e => { const r=(data||[]).find(x=>x.company===e), el=$(`[data-st="${e}"]`); if (el) el.innerHTML = r ? `<span class="tag ok">đã có (${fmtD(r.updated_at.slice(0,10))})</span>` : `<span class="tag bad">chưa có</span>`; }));
   $("#main").querySelectorAll("[data-stamp]").forEach(inp => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
@@ -2244,6 +2250,63 @@ async function backupAll(kind){
     msg.textContent = `Đã tải xong: ${num(out.order_lines?.length||0)} dòng hàng, ${num(out.customers?.length||0)} khách, ${num(out.quotes?.length||0)} báo giá.` + (skipped.length ? ` Không tải được: ${skipped.join(", ")}.` : "");
   } catch (e) { msg.textContent = "Lỗi sao lưu: "+e.message; }
   btns.forEach(b=>b.disabled=false);
+}
+
+// ===== Đối chiếu =====
+// Đưa giá trị về cùng một dạng chữ để so (Excel đọc số/chữ/đúng-sai khác JSON)
+const cmpVal = v => { if (v===null || v===undefined || v==="") return ""; if (typeof v==="object") v = JSON.stringify(v); if (typeof v==="number" || (typeof v==="string" && /^-?\d+(\.\d+)?$/.test(v.trim()))) return String(Number(v)); return String(v).trim(); };
+const LINE_LABEL = Object.fromEntries(LINE_FIELDS.flatMap(g=>g[1]).map(([k,l])=>[k,l]));
+async function compareRun(){
+  const out = $("#cmp_out"), file = $("#cmp_file").files[0];
+  if (!file) { out.innerHTML = `<p class="err">Chọn file sao lưu trước.</p>`; return; }
+  out.innerHTML = `<p class="muted">Đang đọc file…</p>`;
+  const src = {}; let created = "";
+  try {
+    if (/\.json$/i.test(file.name)) {
+      const bk = JSON.parse(await file.text()); if (!bk?.tables) throw new Error("không phải file sao lưu");
+      Object.assign(src, bk.tables); created = bk.created_at;
+    } else {
+      const wb = XLSX.read(await file.arrayBuffer(), { type:"array" });
+      BACKUP_TABLES.forEach(([t,name]) => { const ws = wb.Sheets[name.slice(0,31)]; if (ws) src[t] = XLSX.utils.sheet_to_json(ws, { defval:"", raw:true }); });
+      if (!Object.keys(src).length) throw new Error("không thấy các trang Đơn hàng, Khách hàng... của file sao lưu");
+    }
+  } catch (e) { out.innerHTML = `<p class="err">Không đọc được file: ${esc(e.message)}</p>`; return; }
+  const sum = [], diffs = [];
+  for (const [t, name] of BACKUP_TABLES) {
+    if (!src[t]) continue;
+    out.innerHTML = `<p class="muted">Đang tải ${name} từ phần mềm để so…</p>`;
+    const pk = t==="app_settings" ? "key" : t==="sapo_map" ? "name_key" : "id";
+    let r; try { r = await pageAll(() => sb.from(t).select("*").order(pk)); } catch (e) { r = { error:e }; }
+    if (r.error) { sum.push({ t, name, err:true }); continue; }
+    // Bỏ dòng "lần sao lưu gần nhất" (tự đổi mỗi lần bấm sao lưu)
+    const skipKey = x => t==="app_settings" && x.key==="last_backup";
+    r.data = r.data.filter(x=>!skipKey(x)); src[t] = src[t].filter(x=>!skipKey(x));
+    const db = new Map(r.data.map(x=>[cmpVal(x[pk]), x])), seen = new Set();
+    let same = 0, changed = 0, missing = 0;
+    src[t].forEach(row => {
+      const k = cmpVal(row[pk]); if (!k) return; seen.add(k);
+      const d = db.get(k);
+      if (!d) { missing++; diffs.push({ "Phần":name, "Mã":k, "Loại":"Thiếu trong phần mềm", "Cột":"", "Trong file":"", "Trong phần mềm":"" }); return; }
+      const cols = Object.keys(row).filter(c => c in d);
+      const bad = cols.filter(c => { const a = cmpVal(row[c]), b = cmpVal(d[c]); if (a===b) return false; if (a.endsWith("…(cắt bớt, xem bản .json)")) return !b.startsWith(a.slice(0, 32000)); return true; });
+      if (!bad.length) same++; else { changed++; bad.forEach(c => diffs.push({ "Phần":name, "Mã":k, "Loại":"Khác nội dung", "Cột":(t==="order_lines" && LINE_LABEL[c]) ? `${LINE_LABEL[c]} (${c})` : c, "Trong file":cmpVal(row[c]).slice(0,300), "Trong phần mềm":cmpVal(d[c]).slice(0,300) })); }
+    });
+    const extra = r.data.filter(x => !seen.has(cmpVal(x[pk])));
+    extra.slice(0,2000).forEach(x => diffs.push({ "Phần":name, "Mã":cmpVal(x[pk]), "Loại":"Có trong phần mềm, không có trong file (thêm sau)", "Cột":"", "Trong file":"", "Trong phần mềm":"" }));
+    const o = { t, name, file:src[t].length, db:r.data.length, same, changed, missing, extra:extra.length };
+    if (t==="order_lines") { const amt = arr => arr.reduce((a,l)=>a+n0(l.amount),0); o.amtFile = amt(src[t]); o.amtDb = amt(r.data.filter(x=>seen.has(cmpVal(x.id)))); o.amtAll = amt(r.data); }
+    sum.push(o);
+  }
+  const allOk = sum.every(o => !o.err && !o.changed && !o.missing);
+  out.innerHTML = `${created?`<p>File sao lưu lúc <b>${esc(new Date(created).toLocaleString("vi-VN"))}</b>.</p>`:""}
+    <p style="font-weight:600;color:${allOk?"var(--ok)":"var(--bad)"}">${allOk ? "✓ Khớp: mọi dòng trong file đều có trên phần mềm với nội dung giống hệt." : "Có chênh lệch giữa file và phần mềm, xem bảng dưới."}</p>
+    <div class="tw"><table><thead><tr><th>Phần</th><th class="n">Trong file</th><th class="n">Trên phần mềm</th><th class="n">Khớp</th><th class="n">Khác nội dung</th><th class="n">Thiếu trên phần mềm</th><th class="n">Thêm sau sao lưu</th></tr></thead>
+    <tbody>${sum.map(o => o.err ? `<tr><td>${o.name}</td><td colspan="6" class="err">Không tải được để so</td></tr>` : `<tr><td>${o.name}</td><td class="n">${num(o.file)}</td><td class="n">${num(o.db)}</td><td class="n">${num(o.same)}</td><td class="n" ${o.changed?'style="color:var(--bad);font-weight:600"':""}>${num(o.changed)}</td><td class="n" ${o.missing?'style="color:var(--bad);font-weight:600"':""}>${num(o.missing)}</td><td class="n">${num(o.extra)}</td></tr>`).join("")}</tbody></table></div>
+    ${(o => o && o.amtFile!==undefined ? `<p>Tổng thành tiền đơn hàng: trong file <b>${num(o.amtFile)}</b> · cùng các dòng đó trên phần mềm <b>${num(o.amtDb)}</b>${o.amtFile===o.amtDb?' <span style="color:var(--ok)">(khớp)</span>':' <span class="err">(lệch '+num(o.amtDb-o.amtFile)+')</span>'} · toàn bộ trên phần mềm <b>${num(o.amtAll)}</b>.</p>` : "")(sum.find(o=>o.t==="order_lines"))}
+    ${diffs.length ? `<div class="bar"><b>Chi tiết chênh lệch</b> <span class="muted">(${num(diffs.length)} mục${diffs.length>100?", hiện 100 mục đầu":""})</span><button class="b" id="cmp_x">Tải chi tiết Excel</button></div>
+    <div class="tw" style="max-height:420px"><table><thead><tr><th>Phần</th><th>Mã</th><th>Loại</th><th>Cột</th><th>Trong file</th><th>Trên phần mềm</th></tr></thead>
+    <tbody>${diffs.slice(0,100).map(d=>`<tr><td>${esc(d["Phần"])}</td><td>${esc(d["Mã"])}</td><td>${esc(d["Loại"])}</td><td>${esc(d["Cột"])}</td><td style="white-space:normal;max-width:260px">${esc(d["Trong file"])}</td><td style="white-space:normal;max-width:260px">${esc(d["Trong phần mềm"])}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  $("#cmp_x") && ($("#cmp_x").onclick = () => downloadXlsx([["Tổng hợp", sum.map(o=>({"Phần":o.name,"Trong file":o.file,"Trên phần mềm":o.db,"Khớp":o.same,"Khác nội dung":o.changed,"Thiếu trên phần mềm":o.missing,"Thêm sau sao lưu":o.extra}))],["Chi tiết", diffs]], `doi-chieu-${today()}.xlsx`));
 }
 
 // ===== Khôi phục =====
