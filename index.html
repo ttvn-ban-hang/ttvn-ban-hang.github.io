@@ -1380,7 +1380,7 @@ function lineMissing(l){
 // Bảng điền đủ ô bắt buộc trước khi tạo dòng đơn hàng (chuyển báo giá, nhập PO). rows: các dòng order_lines dạng nháp (+ _src VN/China, _buy giá mua 1 đơn vị)
 // Dòng nhập trên phần mềm (không tính dữ liệu cũ chuyển từ file Excel) còn thiếu ô bắt buộc
 function lineMiss(l){ return (l.source||"").startsWith("import:") ? [] : lineMissing(l); }
-function orderFillDialog({ title, top="", info="", rows, onCreate }){
+function orderFillDialog({ title, top="", info="", rows, onCreate, pick=false }){
   const dlg = $("#dlg"); dlg.style.maxWidth = "98vw";
   const SEL = { _src:["VN","China"], supplier_payment_method:PAY_METHODS, input_invoice:["Có","TTPC-GC","TTPC-C","Không"], import_entity:ENTITIES, invoice_mode:["Không lấy HĐ","Nhờ xuất"], invoice_entity:ENTITIES, shipping_method:SHIP_METHODS, goods_status:GOODS_STATUS, payment_method:PAY_METHODS };
   const COLS = [["_src","Hàng mua tại *"],["_buy","Giá mua 1 đv *"],["supplier_name","Tên NCC *"],["supplier_payment_method","Hình thức TT NCC *"],["input_invoice","Đầu vào HĐ *"],["import_entity","Nhập chính ngạch cho"],["invoice_mode","Hình thức HĐ"],["invoice_entity","Bên xuất *"],["shipping_method","Hình thức vc *"],["goods_status","Tình trạng hàng *"],["payment_method","Hình thức TT khách *"]];
@@ -1390,28 +1390,32 @@ function orderFillDialog({ title, top="", info="", rows, onCreate }){
   dlg.innerHTML = `<form method="dialog"><div class="dh"><b>${title}</b><button class="b" value="c">✕</button></div>
     <div class="db">${top}
     <p class="muted" style="margin:6px 0">${info} Điền đủ các ô có dấu *, ô thiếu tô đỏ; còn ô đỏ thì chưa tạo được đơn. Chọn ở dòng <b>Áp dụng cho tất cả</b> rồi bấm nút để điền nhanh cả đơn.</p>
-    <div class="tw" style="max-height:58vh"><table class="fill"><thead><tr><th>#</th><th>Tên hàng</th><th class="n">SL</th>${COLS.map(c=>`<th>${c[1]}</th>`).join("")}</tr></thead>
-    <tbody><tr style="background:#f3f7ff"><td></td><td colspan="2"><button type="button" class="b" id="fl_all">Áp dụng cho tất cả ↓</button></td>${COLS.map(([k])=>`<td>${k==="_buy"?"":ctl(k,"",`data-all="${k}"`)}</td>`).join("")}</tr>
-    ${rows.map((r,i)=>`<tr data-r="${i}"><td>${i+1}</td><td style="white-space:normal;min-width:180px">${esc(r.item_name)}</td><td class="n">${num(r.qty)}</td>${COLS.map(([k])=>`<td>${ctl(k, k==="invoice_mode"?(r.invoice_mode||""):r[k], `data-k="${k}"`)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <div class="tw" style="max-height:58vh"><table class="fill"><thead><tr>${pick?`<th title="Bỏ tích mã khách không chốt"><label style="flex-direction:row;gap:4px;align-items:center"><input type="checkbox" id="fl_pickall" checked> Khách chốt</label></th>`:""}<th>#</th><th>Tên hàng</th><th class="n">SL</th>${COLS.map(c=>`<th>${c[1]}</th>`).join("")}</tr></thead>
+    <tbody><tr style="background:#f3f7ff">${pick?"<td></td>":""}<td></td><td colspan="2"><button type="button" class="b" id="fl_all">Áp dụng cho tất cả ↓</button></td>${COLS.map(([k])=>`<td>${k==="_buy"?"":ctl(k,"",`data-all="${k}"`)}</td>`).join("")}</tr>
+    ${rows.map((r,i)=>`<tr data-r="${i}">${pick?`<td style="text-align:center"><input type="checkbox" data-pick checked style="width:18px;height:18px"></td>`:""}<td>${i+1}</td><td style="white-space:normal;min-width:180px">${esc(r.item_name)}</td><td class="n">${pick?`<input data-k="qty" type="text" inputmode="decimal" data-money value="${fmtMoney(r.qty)}" style="width:70px">`:num(r.qty)}</td>${COLS.map(([k])=>`<td>${ctl(k, k==="invoice_mode"?(r.invoice_mode||""):r[k], `data-k="${k}"`)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
     <datalist id="ncc_fill">${(S.suppliers||[]).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>
     <div class="err" id="fl_err"></div></div>
     <div class="df"><span class="muted" id="fl_cnt" style="margin-right:auto"></span><button type="button" class="b p" id="fl_go">Tạo đơn hàng</button></div></form>`;
   dlg.onclose = () => { dlg.style.maxWidth = ""; };
   if (!dlg.open) dlg.showModal();
   const read = () => dlg.querySelectorAll("tr[data-r]").forEach(tr => { const r = rows[+tr.dataset.r];
-    tr.querySelectorAll("[data-k]").forEach(e => { const k = e.dataset.k; r[k] = k==="_buy" ? parseMoney(e.value) : (e.value.trim()||null); });
+    r._on = !pick || tr.querySelector("[data-pick]").checked; tr.style.opacity = r._on ? "" : ".45";
+    tr.querySelectorAll("[data-k]").forEach(e => { const k = e.dataset.k; r[k] = (k==="_buy"||k==="qty") ? parseMoney(e.value) : (e.value.trim()||null); });
     r.no_invoice = r.invoice_mode==="Không lấy HĐ";
     if (r._src==="VN") { r.cost_vn = r._buy; r.cost_cn_noship = null; r.cost_cn_ship = null; } else if (r._src==="China") { r.cost_vn = null; if (r._cnKey==="cost_cn_ship") { r.cost_cn_ship = r._buy; r.cost_cn_noship = null; } else r.cost_cn_noship = r._buy; } else { r.cost_vn = r.cost_cn_noship = r.cost_cn_ship = null; } });
-  const check = () => { read(); let n = 0;
-    dlg.querySelectorAll("tr[data-r]").forEach(tr => { const r = rows[+tr.dataset.r], miss = new Set(lineMissing(r).map(x=>x[0])); if (!r._src) miss.add("_src");
+  const check = () => { read(); let n = 0; const on = rows.filter(r=>r._on);
+    dlg.querySelectorAll("tr[data-r]").forEach(tr => { const r = rows[+tr.dataset.r], miss = new Set(r._on ? lineMissing(r).map(x=>x[0]) : []); if (r._on && !r._src) miss.add("_src"); if (r._on && !(r.qty>0)) miss.add("qty");
       tr.querySelectorAll("[data-k]").forEach(e => { const bad = miss.has(e.dataset.k); e.style.borderColor = bad ? "var(--bad)" : ""; e.style.background = bad ? "#fff1f1" : ""; }); n += miss.size; });
-    $("#fl_cnt").innerHTML = n ? `<span class="err">Còn ${n} ô thiếu</span>` : `<span style="color:var(--ok)">✓ Đủ thông tin ${rows.length} dòng</span>`;
-    $("#fl_go").disabled = n>0; return n; };
+    const pk = pick ? `Khách chốt <b>${on.length}/${rows.length}</b> mã. ` : "";
+    $("#fl_cnt").innerHTML = !on.length ? `<span class="err">Chưa tích mã nào khách chốt</span>` : n ? `${pk}<span class="err">Còn ${n} ô thiếu</span>` : `${pk}<span style="color:var(--ok)">✓ Đủ thông tin ${on.length} dòng</span>`;
+    $("#fl_go").disabled = n>0 || !on.length; return n || !on.length; };
+  if (pick) { dlg.querySelector("table.fill").addEventListener("change", e => { if (e.target.dataset.pick!==undefined) { const all = dlg.querySelectorAll("[data-pick]"); $("#fl_pickall").checked = [...all].every(x=>x.checked); check(); } });
+    $("#fl_pickall").onchange = e => { dlg.querySelectorAll("[data-pick]").forEach(x => x.checked = e.target.checked); check(); }; }
   dlg.querySelector("table.fill").addEventListener("input", e => { if (e.target.dataset.k) check(); });
   dlg.querySelector("table.fill").addEventListener("change", e => { if (e.target.dataset.k) check(); });
-  $("#fl_all").onclick = () => { dlg.querySelectorAll("[data-all]").forEach(a => { if (!a.value) return; dlg.querySelectorAll(`[data-k="${a.dataset.all}"]`).forEach(e => e.value = a.value); }); check(); };
+  $("#fl_all").onclick = () => { dlg.querySelectorAll("[data-all]").forEach(a => { if (!a.value) return; dlg.querySelectorAll(`tr[data-r] [data-k="${a.dataset.all}"]`).forEach(e => { if (!pick || e.closest("tr").querySelector("[data-pick]").checked) e.value = a.value; }); }); check(); };
   $("#fl_go").onclick = async () => { if (check()) return; $("#fl_go").disabled = true; $("#fl_err").textContent = "";
-    const out = rows.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith("_"))));
+    const out = rows.filter(r=>r._on).map(r => (r._fin ? r._fin(r) : r)).map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith("_"))));
     const err = await onCreate(out); if (err) { $("#fl_err").textContent = err; $("#fl_go").disabled = false; } };
   check();
 }
@@ -1419,16 +1423,18 @@ function convertQuote(id){
   getQuote(id).then(q => {
     if (!q) return;
     const lines = q.lines.filter(x=>x.name.trim());
-    const rows = lines.map(x => { const qty=n0(x.qty), amt=Math.round(n0(x.price)*qty); return {
-      sale_id:q.sale_id, customer_id:q.customer_id, item_name:x.name.trim(), item_code:x.code||null, invoice_name:x.name.trim(), unit:x.unit||null, qty, price:n0(x.price),
-      _buy:n0(x.buy)||null, _src: (isLinhKien(x.supplier) || n0(x.ship_cn)) ? "China" : "",
+    // Chi phí tính lại theo SL khách chốt (sửa được trong bảng)
+    const fin = x => r => { const qty=n0(r.qty), amt=Math.round(n0(x.price)*qty); return Object.assign(r, {
       cost_ship_cn:x.ship_cn?Math.round(x.ship_cn*qty):null, cost_ship_vn:x.ship_vn?Math.round(x.ship_vn*qty):null, cost_customs:(n0(x.customs)+qTax(x))?Math.round((n0(x.customs)+qTax(x))*qty):null,
       cost_input:Math.round(qCpIn(x)*qty + n0(x.inv_fee)), pct_internal:Math.round(amt*(x.nb_rate===null||x.nb_rate===""||x.nb_rate===undefined?2:n0(x.nb_rate))/100),
-      pct_customer:x.kh_rate?Math.round(amt*n0(x.kh_rate)/100):null, send_price:x.send?Math.round(x.send*qty):null,
+      pct_customer:x.kh_rate?Math.round(amt*n0(x.kh_rate)/100):null, send_price:x.send?Math.round(x.send*qty):null }); };
+    const rows = lines.map(x => ({
+      sale_id:q.sale_id, customer_id:q.customer_id, item_name:x.name.trim(), item_code:x.code||null, invoice_name:x.name.trim(), unit:x.unit||null, qty:n0(x.qty), price:n0(x.price),
+      _buy:n0(x.buy)||null, _src: (isLinhKien(x.supplier) || n0(x.ship_cn)) ? "China" : "", _fin: fin(x),
       supplier_name:x.supplier||null, note:[x.note, x.delivery?"Giao: "+x.delivery:"", "Từ BG "+q.quote_no].filter(Boolean).join(" · "),
-      invoice_entity:q.company, goods_status:"Đang chờ hàng về", source:"quote:"+q.id }; });
-    orderFillDialog({ title:`Chuyển báo giá ${esc(q.quote_no)} thành đơn hàng`, rows,
-      info:`Tạo <b>${rows.length}</b> dòng hàng cho khách <b>${esc(custOf(q.customer_id)?.code||"")}</b>. Chi phí, % nội bộ, % KH, gửi giá lấy theo báo giá, nhân theo số lượng.`,
+      invoice_entity:q.company, goods_status:"Đang chờ hàng về", source:"quote:"+q.id }));
+    orderFillDialog({ title:`Chuyển báo giá ${esc(q.quote_no)} thành đơn hàng`, rows, pick:true,
+      info:`Báo giá có <b>${rows.length}</b> mã cho khách <b>${esc(custOf(q.customer_id)?.code||"")}</b>. Khách chỉ chốt một phần thì <b>bỏ tích</b> ở cột Khách chốt các mã không chốt; khách đổi số lượng thì sửa ô SL. Chi phí, % nội bộ, % KH, gửi giá lấy theo báo giá, tính theo SL chốt.`,
       top:`<div class="g"><label>Ngày nhận đơn *<input type="date" id="cv_date" value="${today()}"></label><label>Số PO (nếu có)<input id="cv_po"></label></div>`,
       onCreate: async out => {
         const po = $("#cv_po").value.trim()||null, od = $("#cv_date").value||today();
