@@ -89,7 +89,7 @@ const ENTITIES = ["TTPC","TT vina"];
 const PRICING = {khong:"Không có gì", chiet_khau:"Chiết khấu %", gui_gia:"Gửi giá", nhan_gia:"Tỉ lệ nhân giá"};
 const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", giamdoc:"Giám đốc (xem mọi sale + kế toán)", truongphong:"Trưởng phòng KD (xem mọi sale)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
 
-const S = { me:null, profile:null, tab:"orders", customers:[], lines:[], profiles:[], selected:new Set(), filters:{} };
+const S = { me:null, profile:null, tab:"orders", customers:[], lines:[], profiles:[], selected:new Set(), filters:{}, fromYear:new Date().getFullYear()-1 };
 const $ = (s, el=document) => el.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = v => (v === null || v === undefined || v === "") ? "" : Number(v).toLocaleString("vi-VN");
@@ -205,19 +205,29 @@ async function boot(){
   render();
 }
 
-async function fetchAllRows(table, col){
+// Tải theo trang 1000 dòng (máy chủ trả tối đa 1000 dòng mỗi lần)
+async function pageAll(mk){
   let all=[], from=0, size=1000;
   while (true) {
-    const { data, error } = await sb.from(table).select("*").order(col).order("id").range(from, from+size-1);
-    if (error) { toast("Lỗi tải "+table+": "+error.message); break; }
-    all = all.concat(data); if (data.length < size) break; from += size;
+    const { data, error } = await mk().range(from, from+size-1);
+    if (error) return { data:all, error };
+    const d = Array.isArray(data) ? data : [];
+    all = all.concat(d); if (d.length < size) break; from += size;
   }
   return { data:all };
 }
+async function fetchAllRows(table, col){
+  const r = await pageAll(() => sb.from(table).select("*").order(col).order("id"));
+  if (r.error) toast("Lỗi tải "+table+": "+r.error.message);
+  return r;
+}
+// Đơn hàng: mặc định chỉ tải từ 01/01 năm trước (S.fromYear); 0 = tải tất cả
 async function fetchAllLines(){
   let all=[], from=0, size=1000;
   while (true) {
-    const { data, error } = await sb.from("order_lines").select("*").order("order_date",{ascending:false}).order("id",{ascending:false}).range(from, from+size-1);
+    let q = sb.from("order_lines").select("*");
+    if (S.fromYear) q = q.gte("order_date", S.fromYear+"-01-01");
+    const { data, error } = await q.order("order_date",{ascending:false}).order("id",{ascending:false}).range(from, from+size-1);
     if (error) { toast("Lỗi tải đơn: "+error.message); break; }
     all = all.concat(data); if (data.length < size) break; from += size;
   }
@@ -274,7 +284,7 @@ const DN_HEAD = {
 const dnRemain = l => l.delivery_actual ? 0 : Math.max(0, n0(l.qty) - n0(l.delivered_qty));
 const dnReady = l => isKhoTM(l.supplier_name) || !!l.supplier_received;
 async function loadDNotes(){
-  const { data, error } = await sb.from("delivery_notes").select("*").order("note_date",{ascending:false}).order("id",{ascending:false});
+  const { data, error } = await pageAll(() => sb.from("delivery_notes").select("*").order("note_date",{ascending:false}).order("id",{ascending:false}));
   if (error) { toast("Lỗi tải biên bản: "+error.message); return []; }
   return data;
 }
@@ -453,13 +463,20 @@ function render(){
   <header>
     <h1>TTVINA - BÁN HÀNG</h1>
     <nav>${tabs.map(([k,v])=>`<button class="${S.tab===k?"on":""}" onclick="S.tab='${k}';render()">${v}</button>`).join("")}</nav>
-    <div class="who"><span>${esc(S.profile.full_name)} · ${ROLES[S.profile.role]}</span><button class="b" onclick="logout()">Đăng xuất</button></div>
+    <div class="who">${S.profile.role==="kho"?"":`<select id="hdr_year" onchange="setFromYear(this.value)" title="Đơn hàng tải về máy từ năm nào. Mặc định năm nay và năm trước cho nhanh; chọn năm cũ hơn khi cần xem.">${(()=>{ const cy=new Date().getFullYear(); return Array.from({length:6},(_,i)=>cy-1-i).map(y=>`<option value="${y}" ${S.fromYear===y?"selected":""}>Dữ liệu từ ${y}</option>`).join("")+`<option value="0" ${S.fromYear===0?"selected":""}>Tất cả các năm</option>`; })()}</select>`}<span>${esc(S.profile.full_name)} · ${ROLES[S.profile.role]}</span><button class="b" onclick="logout()">Đăng xuất</button></div>
   </header>
   <main id="main"></main>
   <dialog id="dlg"></dialog>`;
   ({giao:renderDelivery, orders:renderOrders, customers:renderCustomers, ncc:renderSuppliers, revenue:renderRevenue, ck:renderCK, quotes:renderQuotes, buylk:()=>renderBuy("lk"), acct:renderAcct, buykhac:()=>renderBuy("khac"), admin:renderAdmin, kho:renderKho, baocao:renderReport})[S.tab]();
 }
 
+async function setFromYear(v){
+  S.fromYear = Number(v)||0;
+  $("#main").innerHTML = `<div class="card muted">Đang tải dữ liệu ${S.fromYear?"từ năm "+S.fromYear:"tất cả các năm"}…</div>`;
+  S.lines = await fetchAllLines(); render(); toast(`Đã tải ${num(S.lines.length)} dòng hàng`);
+}
+// Cảnh báo khi xem năm chưa tải về máy
+const yearNote = y => S.fromYear && Number(y) < S.fromYear ? `<div class="card" style="background:#fff7e6;border-color:#f2c46d">Năm ${esc(y)} chưa được tải về máy (đang tải dữ liệu từ ${S.fromYear}). <button class="b p" onclick="setFromYear(${Number(y)})">Tải dữ liệu từ năm ${esc(y)}</button></div>` : "";
 const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả sale</option>`:"") + S.profiles.filter(p=>p.role==="sale"||p.role==="admin").map(p=>`<option value="${p.id}" ${val===p.id?"selected":""}>${esc(p.full_name||p.email)}</option>`).join("");
 const custOptions = (val, saleId, withAll=true) => (withAll?`<option value="">Tất cả khách</option>`:`<option value="">-- chọn khách --</option>`) + S.customers.filter(c=>!saleId||c.sale_id===saleId).map(c=>`<option value="${c.id}" data-n="${esc(c.name||"")}" ${String(val)===String(c.id)?"selected":""}>${esc(c.code)}</option>`).join("");
 
@@ -484,7 +501,7 @@ function renderOrders(){
   const f=S.filters;
   const rows = filteredLines();
   const total = rows.reduce((a,l)=>a+n0(l.amount),0);
-  $("#main").innerHTML = `
+  $("#main").innerHTML = `${f.from ? yearNote(f.from.slice(0,4)) : ""}
   <div class="card">
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="f_sale">${saleOptions(f.sale)}</select></label>`:""}
@@ -958,7 +975,7 @@ const qSubtotal = q => (q.lines||[]).reduce((a,x)=>a+n0(x.price)*n0(x.qty),0);
 const vndWords = v => Number(v||0).toLocaleString("vi-VN");
 
 async function loadQuotes(){
-  const { data, error } = await sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,with_stamp,locked,copied_from").order("quote_date",{ascending:false}).order("id",{ascending:false});
+  const { data, error } = await pageAll(() => sb.from("quotes").select("id,sale_id,customer_id,company,quote_no,quote_date,to_name,status,total,vat_rate,converted_at,with_stamp,locked,copied_from").order("quote_date",{ascending:false}).order("id",{ascending:false}));
   if (error) { toast("Lỗi tải báo giá: "+error.message); return []; }
   return data;
 }
@@ -1706,7 +1723,7 @@ function renderRevenue(){
   const invMonth = monthTotal(f.rmonth), netMonth = monthNet(f.rmonth);
   const gp = inv.filter(l=>ym(dsDate(l))===f.rmonth).reduce((a,l)=>a+grossProfit(l),0);
   const todaySum = mine.filter(l=>l.order_date===today()).reduce((a,l)=>a+n0(l.amount),0);
-  $("#main").innerHTML = `
+  $("#main").innerHTML = `${yearNote(Math.min(Number(f.ryear), Number(f.rmonth.slice(0,4))))}
   <div class="card"><div class="bar">
     ${viewAll()?`<label>Sale<select id="r_sale">${saleOptions(f.rsale)}</select></label>`:""}
     <label>Tháng<input type="month" id="r_month" value="${f.rmonth}"></label>
@@ -1829,7 +1846,7 @@ async function renderReport(){
 
   const kpi = (l,v,sub="") => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${sub?`<div class="muted" style="font-size:12px">${sub}</div>`:""}</div>`;
   const gTxt = growth===null ? "Năm trước chưa có dữ liệu" : `${growth>=0?"▲ Tăng":"▼ Giảm"} ${pct(Math.abs(growth))} so với cùng kỳ ${PY}`;
-  $("#main").innerHTML = `
+  $("#main").innerHTML = `${yearNote(Number(Y)-1)}
   <div class="card"><div class="bar">
     <label>Năm<input type="number" id="b_year" value="${Y}" style="width:90px"></label>
     <label>Công ty<select id="b_ent"><option value="">Tất cả</option>${ENTITIES.map(e=>`<option ${f.bent===e?"selected":""}>${e}</option>`).join("")}<option value="noinv" ${f.bent==="noinv"?"selected":""}>Không lấy HĐ</option></select></label>
@@ -2073,6 +2090,11 @@ function renderAdmin(){
     </div>
     <div id="im_out" class="muted"></div>
   </div>
+  <div class="card"><h3 style="margin-top:0">Sao lưu dữ liệu</h3>
+    <p class="muted" style="margin-top:0">Tải toàn bộ dữ liệu của mọi năm về máy: đơn hàng, khách hàng, NCC, báo giá, biên bản giao hàng, tài khoản, cài đặt. Gói miễn phí không có bản sao lưu tự động, nên mỗi tháng tải 1 lần và cất lên Google Drive. Bản <b>Excel</b> để xem; bản <b>.json</b> đầy đủ (kể cả ảnh trong báo giá) để khôi phục khi cần.
+    Lần sao lưu gần nhất: <b>${S.settings?.last_backup?.at ? fmtD(S.settings.last_backup.at.slice(0,10))+" ("+esc(S.settings.last_backup.by||"")+")" : "chưa có"}</b>.</p>
+    <div class="bar"><button class="b p" id="bk_x">Tải bản sao lưu Excel</button><button class="b" id="bk_j">Tải bản sao lưu đầy đủ (.json)</button><span id="bk_msg" class="muted"></span></div>
+  </div>
   <div class="card"><h3 style="margin-top:0">Cài đặt chung</h3>
     <div class="bar"><label>Phí mỗi dòng hóa đơn đầu vào (mua China, gợi ý trên phiếu tính giá)<input id="set_fee" type="text" inputmode="decimal" data-money value="${fmtMoney(invFeeDefault())}"></label><button class="b p" id="set_save">Lưu cài đặt</button></div>
   </div>
@@ -2080,11 +2102,10 @@ function renderAdmin(){
     <p class="muted">Ảnh nền trong suốt (PNG), gồm dấu + chữ ký + tên giám đốc. Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá có tích "In có dấu".</p>
     <div class="bar" id="st_box">${ENTITIES.map(e=>`<label>${e} <span class="muted" data-st="${e}">…</span><input type="file" accept="image/png,image/webp" data-stamp="${e}"></label>`).join("")}</div>
   </div>
-  <div class="card"><h3 style="margin-top:0">Sao lưu</h3>
-    <p class="muted">Tải toàn bộ dữ liệu (khách hàng và đơn hàng của tất cả sale) ra Excel. Nên làm mỗi tuần.</p>
-    <button class="b p" onclick="backupAll()">Tải toàn bộ dữ liệu</button>
-  </div>`;
+  `;
   $("#im_go").onclick = importPrepare;
+  $("#bk_x").onclick = () => backupAll("xlsx");
+  $("#bk_j").onclick = () => backupAll("json");
   sb.rpc("stamp_status").then(({data}) => ENTITIES.forEach(e => { const r=(data||[]).find(x=>x.company===e), el=$(`[data-st="${e}"]`); if (el) el.innerHTML = r ? `<span class="tag ok">đã có (${fmtD(r.updated_at.slice(0,10))})</span>` : `<span class="tag bad">chưa có</span>`; }));
   $("#main").querySelectorAll("[data-stamp]").forEach(inp => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
@@ -2189,6 +2210,36 @@ async function renderKho(){
     "Giá mua":n0(r.cost_vn)||n0(r.cost_cn_ship)||n0(r.cost_cn_noship)||null,"Phí vc":n0(r.cost_ship_cn)+n0(r.cost_ship_vn)+n0(r.cost_customs)||null,"Giá Sapo gợi ý":sapoSuggest(r),
     "Mã Sapo":r.sapo_code||r.suggested_code||"","Giá nhập Sapo":r.sapo_price??sapoSuggest(r),"Đầu vào HĐ":r.input_invoice,"Ghi chú kho":r.kho_note,"Đã nhập Sapo":fmtD(r.sapo_done_date)}))]], `nhap-sapo-${today()}.xlsx`);
 }
+// ===== Sao lưu =====
+const BACKUP_TABLES = [["order_lines","Đơn hàng"],["customers","Khách hàng"],["suppliers","Nhà cung cấp"],["quotes","Báo giá"],["delivery_notes","Biên bản giao hàng"],["profiles","Tài khoản"],["app_settings","Cài đặt"],["sapo_map","Sapo map"]];
+async function backupAll(kind){
+  const msg = $("#bk_msg"), btns = [$("#bk_x"), $("#bk_j")]; btns.forEach(b=>b.disabled=true);
+  const out = {}, skipped = [];
+  try {
+    for (const [t, name] of BACKUP_TABLES) {
+      msg.textContent = `Đang tải ${name}...`;
+      const col = t==="app_settings" ? "key" : t==="sapo_map" ? "name_key" : "id";
+      let r; try { r = await pageAll(() => sb.from(t).select("*").order(col)); } catch (e) { r = { error:e }; }
+      if (r.error) { skipped.push(name); continue; }
+      out[t] = r.data;
+    }
+    const stamp = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16).replace(/[-:T]/g,"");
+    if (kind==="json") {
+      const blob = new Blob([JSON.stringify({ app:"TTVINA - BÁN HÀNG", created_at:new Date().toISOString(), tables:out })], { type:"application/json" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `sao-luu-ban-hang-${stamp}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    } else {
+      // Ô Excel tối đa 32.767 ký tự: cột dạng danh sách (jsonb) ghi thành chữ, ảnh quá dài thì cắt (bản .json giữ đủ)
+      const cell = v => { if (v===null || v===undefined) return ""; if (typeof v==="object") v = JSON.stringify(v); if (typeof v==="string" && v.length>32000) v = v.slice(0,32000)+"…(cắt bớt, xem bản .json)"; return v; };
+      downloadXlsx(BACKUP_TABLES.filter(([t])=>out[t]).map(([t,name]) => [name, out[t].map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,cell(v)])))]), `sao-luu-ban-hang-${stamp}.xlsx`);
+    }
+    const val = { at:new Date().toISOString(), by:S.profile.full_name, kind };
+    await sb.from("app_settings").upsert({ key:"last_backup", value:val, updated_at:new Date().toISOString() });
+    S.settings.last_backup = val;
+    msg.textContent = `Đã tải xong: ${num(out.order_lines?.length||0)} dòng hàng, ${num(out.customers?.length||0)} khách, ${num(out.quotes?.length||0)} báo giá.` + (skipped.length ? ` Không tải được: ${skipped.join(", ")}.` : "");
+  } catch (e) { msg.textContent = "Lỗi sao lưu: "+e.message; }
+  btns.forEach(b=>b.disabled=false);
+}
+
 // ===== Nhập dữ liệu cũ =====
 const clean = v => (v===undefined||v===null) ? "" : String(v).replace(/\s+/g," ").trim();
 function toNum(v){
@@ -2316,11 +2367,6 @@ async function importCommit(){
   }
 }
 
-async function backupAll(){
-  await loadAll();
-  const cust = S.customers.map(c=>({"Mã KH":c.code,"Tên":c.name,"Sale":userLabel(c.sale_id),"Địa chỉ":c.address,"Người phụ trách":c.contact,"SĐT":c.phone,"Cách tính báo giá":PRICING[c.pricing_type],"%":c.pricing_percent,"Thanh toán":c.payment_terms,"Giao hàng":c.delivery_method,"Ghi chú":c.note}));
-  downloadXlsx([["Khách hàng",cust],["Đơn hàng",S.lines.map(lineToRow)]], `sao-luu-${today()}.xlsx`);
-}
 
 sb.auth.onAuthStateChange((ev) => { if (ev==="SIGNED_OUT") location.reload(); });
 boot();
