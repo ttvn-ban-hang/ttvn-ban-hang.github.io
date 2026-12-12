@@ -1806,6 +1806,13 @@ async function renderReport(){
   // Lãi theo NCC
   const nccMap = {}; yl.forEach(l=>{ const k=(l.supplier_name||"(Chưa ghi NCC)").trim(); const x=nccMap[k] ??= {name:k, buy:0, rev:0, gp:0, n:0}; x.buy+=unitCost(l)*n0(l.qty); x.rev+=n0(l.amount); x.gp+=grossProfit(l); x.n++; });
   const nccRows = Object.values(nccMap).sort((a,b)=>b.gp-a.gp);
+  // Xuất HĐ có đầu vào TTPC-C: tỉ trọng theo sale (hàng đã xuất HĐ trong năm, theo ngày xuất HĐ)
+  const invY = live.filter(l=>isInvoiced(l) && !l.no_invoice && (l.invoice_date||"").startsWith(Y));
+  const isC = l => (l.input_invoice||"").trim().toUpperCase()==="TTPC-C";
+  const nInv = arr => new Set(arr.map(l=>(l.invoice_no||"").trim()).filter(Boolean)).size;
+  const cRows = groups.map(g=>{ const a=invY.filter(l=>inG(l,g)), c=a.filter(isC); return { g, tot:rev(a), c:rev(c), nTot:nInv(a), nC:nInv(c), lTot:a.length, lC:c.length }; }).filter(r=>r.tot);
+  const cAll = { tot:rev(invY), c:rev(invY.filter(isC)), nTot:nInv(invY), nC:nInv(invY.filter(isC)) };
+  const cList = invY.filter(l=>isC(l) && (!f.bcsale || (f.bcsale==="_other" ? !shown.includes(l.sale_id) : l.sale_id===f.bcsale))).sort((a,b)=>(b.invoice_date||"").localeCompare(a.invoice_date||""));
   // Hàng giao trễ (quá ngày giao dự kiến, chưa giao)
   const late = live.filter(l=>l.delivery_planned && l.delivery_planned<td && !l.delivery_actual && l.goods_status!=="Đã giao").sort((a,b)=>a.delivery_planned<b.delivery_planned?-1:1);
 
@@ -1866,6 +1873,16 @@ async function renderReport(){
   <tbody>${dsCust.map(r=>`<tr><td>${esc(custOf(r.cid)?.code)}</td><td>${esc(userLabel(custOf(r.cid)?.sale_id))}</td>${r.vals.map(v=>`<td class="n">${v?num(v):""}</td>`).join("")}<td class="n"><b>${num(r.total)}</b></td><td class="n">${num(r.net)}</td></tr>`).join("") || `<tr><td colspan="16" class="muted">Chưa có dữ liệu</td></tr>`}</tbody>
   <tfoot><tr><td>Tổng</td><td></td>${months.map((m,i)=>`<td class="n">${num(dsCust.reduce((a,r)=>a+r.vals[i],0))}</td>`).join("")}<td class="n">${num(dsCust.reduce((a,r)=>a+r.total,0))}</td><td class="n">${num(dsCust.reduce((a,r)=>a+r.net,0))}</td></tr></tfoot></table></div></div>
 
+  <div class="card"><h3 style="margin-top:0">Xuất hóa đơn có đầu vào TTPC-C theo sale, năm ${Y} <span class="muted" style="font-weight:400;font-size:13px">(hàng đã xuất HĐ trong năm theo ngày xuất HĐ; tỉ lệ = tiền hàng TTPC-C / tổng tiền hàng xuất HĐ của sale, chưa gồm VAT)</span></h3>
+  <div class="tw"><table><thead><tr><th>Sale</th><th class="n">Tổng tiền xuất HĐ</th><th class="n">Tiền TTPC-C</th><th class="n">% TTPC-C</th><th class="n">Số HĐ</th><th class="n">Số HĐ có TTPC-C</th><th class="n">Dòng hàng TTPC-C</th></tr></thead>
+  <tbody>${cRows.map(r=>`<tr><td><i class="sw" style="background:${r.g.color}"></i>${esc(r.g.name)}</td><td class="n">${num(r.tot)}</td><td class="n">${num(r.c)}</td><td class="n"><b>${pct(r.c/r.tot)}</b></td><td class="n">${r.nTot}</td><td class="n">${r.nC}${r.nTot?` <span class="muted">(${pct(r.nC/r.nTot)})</span>`:""}</td><td class="n">${r.lC}/${r.lTot}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Chưa có hàng xuất HĐ</td></tr>`}</tbody>
+  <tfoot><tr><td>Tổng</td><td class="n">${num(cAll.tot)}</td><td class="n">${num(cAll.c)}</td><td class="n">${cAll.tot?pct(cAll.c/cAll.tot):""}</td><td class="n">${cAll.nTot}</td><td class="n">${cAll.nC}</td><td></td></tr></tfoot></table></div>
+  <div class="bar" style="margin-top:12px"><b>Danh sách hàng xuất HĐ có đầu vào TTPC-C</b>
+    <label>Sale<select id="b_csale"><option value="">Tất cả sale</option>${groups.map(g=>`<option value="${g.id}" ${f.bcsale===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+    <span class="muted">${cList.length} dòng · ${num(rev(cList))}</span></div>
+  <div class="tw" style="max-height:460px"><table><thead><tr><th>Ngày xuất HĐ</th><th>Số HĐ</th><th>Bên xuất</th><th>Sale</th><th>Khách</th><th>Tên hàng</th><th class="n">SL</th><th class="n">Giá bán</th><th class="n">Thành tiền</th><th>NCC</th></tr></thead>
+  <tbody>${cList.map(l=>`<tr><td>${fmtD(l.invoice_date)}</td><td>${esc(l.invoice_no||"")}</td><td>${esc(l.invoice_entity||"")}</td><td>${esc(userLabel(l.sale_id))}</td><td>${esc(custOf(l.customer_id)?.code)}</td><td style="white-space:normal;min-width:200px">${esc(l.item_name)}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td><td>${esc(l.supplier_name||"")}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Không có dòng nào</td></tr>`}</tbody></table></div></div>
+
   <div class="card"><h3 style="margin-top:0">Công nợ khách phải thu theo tuổi nợ <span class="muted" style="font-weight:400;font-size:13px">(đã xuất HĐ, chưa thanh toán, gồm VAT, tính từ ngày xuất HĐ đến hôm nay)</span></h3>
   <div class="tw"><table><thead><tr><th>Sale</th>${BK.map(b=>`<th class="n">${b}</th>`).join("")}<th class="n">Tổng</th></tr></thead>
   <tbody>${aging.filter(a=>a.t).map(a=>`<tr><td>${esc(a.g.name)}</td>${a.r.map((v,i)=>`<td class="n" ${i===3&&v?'style="color:var(--bad);font-weight:600"':""}>${v?num(v):""}</td>`).join("")}<td class="n"><b>${num(a.t)}</b></td></tr>`).join("") || `<tr><td colspan="6" class="muted">Không có công nợ</td></tr>`}</tbody>
@@ -1882,6 +1899,7 @@ async function renderReport(){
   drawGroupedBars($("#rp_chart"), months.map(m=>"T"+(+m)), groups, mat);
   $("#b_year").onchange = e => { f.byear = e.target.value || today().slice(0,4); renderReport(); };
   $("#b_ent").onchange = e => { f.bent = e.target.value; renderReport(); };
+  $("#b_csale").onchange = e => { f.bcsale = e.target.value; const y=window.scrollY; renderReport().then(()=>window.scrollTo(0,y)); };
   $("#b_tgt") && ($("#b_tgt").onclick = () => editTargets(Y, groups.filter(g=>g.id!=="_other")));
   $("#b_x").onclick = () => {
     const s1 = groups.map((g,gi)=>{ const r={"Sale":g.name}; months.forEach((m,i)=>r["T"+(+m)]=mat[gi][i]); r["Cả năm"]=mat[gi].reduce((a,b)=>a+b,0); return r; });
@@ -1892,7 +1910,9 @@ async function renderReport(){
     const s6 = tRows.map(r=>{ const o={"Sale":r.g.name}; months.forEach((m,i)=>{ o["T"+(+m)+" chỉ tiêu"]=r.t[i]; o["T"+(+m)+" đạt"]=r.a[i]; o["T"+(+m)+" %"]=r.t[i]?Math.round(r.a[i]/r.t[i]*1000)/10:null; }); return o; });
     const s7 = buy ? nccRows.map(x=>({"Nhà cung cấp":x.name,"Số dòng":x.n,"Tiền mua":Math.round(x.buy),"Doanh thu":x.rev,"Lãi gộp":Math.round(x.gp),"LN %":x.rev?Math.round(x.gp/x.rev*1000)/10:null})) : null;
     const s8 = dsCust.map(r=>{ const o={"Khách":custOf(r.cid)?.code,"Sale":userLabel(custOf(r.cid)?.sale_id)}; months.forEach((m,i)=>o["T"+(+m)]=r.vals[i]); o["Tổng"]=r.total; o["DOANH SỐ SALE"]=r.net; return o; });
-    downloadXlsx([["Doanh thu tháng "+Y,s1],["Doanh số theo khách",s8],["Chỉ tiêu",s6],["Hiệu quả sale",s2],["Top khách",s3],["Top hàng",s4],...(s7?[["Lãi theo NCC",s7]]:[]),["Công nợ tuổi nợ",s5]], `bao-cao-${Y}${f.bent?"-"+(f.bent==="noinv"?"khong-hd":slugUser(f.bent)):""}.xlsx`);
+    const s9 = cRows.map(r=>({"Sale":r.g.name,"Tổng tiền xuất HĐ":r.tot,"Tiền TTPC-C":r.c,"% TTPC-C":r.tot?Math.round(r.c/r.tot*1000)/10:null,"Số HĐ":r.nTot,"Số HĐ có TTPC-C":r.nC}));
+    const s10 = cList.map(l=>({"Ngày xuất HĐ":fmtD(l.invoice_date),"Số HĐ":l.invoice_no||"","Bên xuất":l.invoice_entity||"","Sale":userLabel(l.sale_id),"Khách":custOf(l.customer_id)?.code,"Tên hàng":l.item_name,"SL":l.qty,"Giá bán":l.price,"Thành tiền":l.amount,"NCC":l.supplier_name||""}));
+    downloadXlsx([["Doanh thu tháng "+Y,s1],["TTPC-C theo sale",s9],["DS hàng TTPC-C",s10],["Doanh số theo khách",s8],["Chỉ tiêu",s6],["Hiệu quả sale",s2],["Top khách",s3],["Top hàng",s4],...(s7?[["Lãi theo NCC",s7]]:[]),["Công nợ tuổi nợ",s5]], `bao-cao-${Y}${f.bent?"-"+(f.bent==="noinv"?"khong-hd":slugUser(f.bent)):""}.xlsx`);
   };
 }
 function editTargets(Y, groups){
