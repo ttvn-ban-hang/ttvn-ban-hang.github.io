@@ -1279,11 +1279,11 @@ async function fetchHist(name, code){
   const key = normName(name)+"|"+(code||"").trim().toLowerCase();
   if (!(code||"").trim() && normName(name).length < 4) return [];
   if (_histCache.has(key)) return _histCache.get(key);
-  const { data, error } = await sb.rpc("item_price_history", { p_name:name||"", p_code:code||"" });
-  const rows = error ? priceHistory(name, code).map(l=>({kind:"Đơn", d:l.order_date, customer:custOf(l.customer_id)?.code, sale:userLabel(l.sale_id), price:l.price, ref:l.po_number})) : (data||[]);
+  const { data, error } = await sb.rpc("item_price_history_v2", { p_name:name||"", p_code:code||"" });
+  const rows = error ? priceHistory(name, code).map(l=>({kind:"Đơn", d:l.order_date, customer:custOf(l.customer_id)?.code, sale:userLabel(l.sale_id), price:l.price, ref:l.po_number, buy:unitCost(l)||null, supplier:l.supplier_name||""})) : (data||[]);
   _histCache.set(key, rows); return rows;
 }
-const histRender = rows => !rows.length ? "" : `<div style="font-size:12px;background:#eef6ff;border-radius:6px;padding:4px 8px"><b>Giá đã báo / đã bán trước:</b> ${rows.map(r=>`${fmtD(r.d)} · ${esc(r.customer||"")} <span class="muted">(${esc((r.sale||"").trim())}, ${esc(r.kind)})</span>: <b>${num(r.price)}</b>`).join(" &nbsp;|&nbsp; ")}</div>`;
+const histRender = rows => !rows.length ? "" : `<div style="font-size:12px;background:#eef6ff;border-radius:6px;padding:4px 8px"><b>Giá đã báo / đã bán trước (giá bán, giá nhập):</b> ${rows.map(r=>`${fmtD(r.d)} · ${esc(r.customer||"")} <span class="muted">(${esc((r.sale||"").trim())}, ${esc(r.kind)})</span>: <b>${num(r.price)}</b>${n0(r.buy)?` <span style="color:#8a5a00">(nhập ${num(r.buy)}${r.supplier?" · "+esc(r.supplier):""})</span>`:""}`).join(" &nbsp;|&nbsp; ")}</div>`;
 async function fillHist(el, x){ if (!el) return; const rows = await fetchHist(x.name, x.code); el.innerHTML = histRender(rows); }
 function shrinkImage(file, max){
   return new Promise(res => {
