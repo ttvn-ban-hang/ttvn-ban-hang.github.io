@@ -1517,7 +1517,7 @@ function renderBuy(kind){
       <div class="kpi"><div class="l">Tổng chi</div><div class="v">${num(sum(buyTotal))}</div></div>
       ${kind==="lk"?"":`<div class="kpi"><div class="l">Nhập cho TT vina / TTPC</div><div class="v" style="font-size:15px">${num(byEnt("TT vina"))} / ${num(byEnt("TTPC"))}</div></div>`}
     </div>
-    ${kind==="lk"?`<div class="kpis">${entCard("TTPC chi trả (nhập chính ngạch cho TTPC)","TTPC","TTPC")}${entCard("TT vina chi trả (nhập chính ngạch cho TT vina)","TT vina","TT vina")}${entCard("Hàng thường (KCN), không có HĐ","","_none")}</div>
+    ${kind==="lk"?`<div class="kpis">${entCard("TTPC chi trả","TTPC","TTPC")}${entCard("TT vina chi trả","TT vina","TT vina")}${entCard("Hàng thường","","_none")}</div>
     <p class="muted" style="margin:4px 0 8px;font-size:12.5px">Theo ô <b>Nhập chính ngạch cho</b> ở phần Nhà cung cấp của dòng hàng: ghi công ty nào thì công ty đó chi trả tiền hàng cho Linh kiện; để trống là hàng thường (KCN). Bấm vào một ô để lọc.</p>`:""}
     <div class="tw"><table><thead><tr><th>Ngày nhận</th><th>Sale</th><th>Khách</th>${kind==="khac"?"<th>NCC</th>":""}<th>Tên hàng</th><th>Mã hàng</th><th>ĐVT</th><th class="n">SL</th>
       ${kind==="lk"?`<th class="n">Giá China<br>chưa vc</th><th class="n">Giá China<br>có vc</th>`:`<th class="n">Giá nhập</th>`}<th class="n">Tiền hàng</th><th class="n">Vc China</th><th class="n">Vc VN</th><th class="n">Hải quan</th><th class="n">Phí ủy thác</th><th class="n">Tổng chi</th><th>Nhập cho</th><th>Nhận hàng</th><th>TT NCC</th><th>Đầu vào HĐ</th></tr></thead>
