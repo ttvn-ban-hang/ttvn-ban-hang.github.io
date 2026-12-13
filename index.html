@@ -1516,13 +1516,13 @@ function quoteHtml(q, stamp, missing){
     .c{text-align:center}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}
     .spec{font-size:12px;margin-top:4px}.st{color:#1a3ec2;font-weight:bold;text-decoration:underline;margin-bottom:2px}
     .pi{max-width:120px;max-height:110px}
-    .hdw{position:relative}.stamp{position:absolute;top:-3mm;left:21%;width:36mm;height:auto;mix-blend-mode:multiply;transform:rotate(-8deg);pointer-events:none}
+    .hdw{position:relative}.stamp{position:absolute;top:-5mm;left:${isPC?44:49}mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
     .signblk{width:88mm;margin:14px 0 0 auto;text-align:center;page-break-inside:avoid}
     .terms{margin-top:8px;font-style:italic;white-space:pre-wrap}
     .sign{width:100%;margin-top:14px}.sign td{width:50%;text-align:center;vertical-align:top;font-weight:bold;height:110px}
     .tools{position:fixed;top:8px;right:8px;font-family:sans-serif}
     .tools button{font-size:14px;padding:8px 14px;cursor:pointer}
-    @media print{.tools{display:none}}
+    @media print{.tools{display:none}}@media screen{body{padding-top:8mm}}
   </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu treo của công ty</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
     <div class="hdw">${head}${stamp?`<img src="${stamp}" class="stamp">`:""}</div>
     <h1>BÁO GIÁ</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
