@@ -1464,7 +1464,8 @@ async function printQuote(id){
   const q = await getQuote(id); if (!q) { w.close(); return; }
   let stamp = null;
   if (q.with_stamp) { const r = await sb.rpc("quote_stamp", { qid:id }); stamp = r.data || null; }
-  w.document.open(); w.document.write(quoteHtml(q, stamp, q.with_stamp && !stamp)); w.document.close();
+  const sign = (await sb.rpc("quote_sign", { qid:id })).data || null;
+  w.document.open(); w.document.write(quoteHtml(q, stamp, q.with_stamp && !stamp, sign)); w.document.close();
   if (stamp && !q.locked && canEdit()) {
     const { data } = await sb.from("quotes").update({ locked:true }).eq("id",id).select("id,locked").single();
     const b = (S._quotes||[]).find(x=>x.id===id); if (b && data) b.locked = data.locked;
@@ -1472,7 +1473,8 @@ async function printQuote(id){
   }
   return !!stamp;
 }
-function quoteHtml(q, stamp, missing){
+function quoteHtml(q, stamp, missing, sign){
+  const who = (userLabel(q.sale_id)||"").replace(/\s+/g," ").trim(), signImg = sign ? `<img src="${sign}" class="sgn">` : "";
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
   const d = q.quote_date.split("-"), dateTxt = `Hà Nội, ngày ${d[2]} tháng ${d[1]} năm ${d[0]}`;
   const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code), hasDel = true;
@@ -1516,7 +1518,7 @@ function quoteHtml(q, stamp, missing){
     .c{text-align:center}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}
     .spec{font-size:12px;margin-top:4px}.st{color:#1a3ec2;font-weight:bold;text-decoration:underline;margin-bottom:2px}
     .pi{max-width:120px;max-height:110px}
-    .hdw{position:relative}.stamp{position:absolute;top:-5mm;left:${isPC?44:49}mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
+    .sgn{display:block;margin:6px auto 4px;max-height:22mm;max-width:60mm}.hdw{position:relative}.stamp{position:absolute;top:-5mm;left:${isPC?44:49}mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
     .signblk{width:88mm;margin:14px 0 0 auto;text-align:center;page-break-inside:avoid}
     .terms{margin-top:8px;font-style:italic;white-space:pre-wrap}
     .sign{width:100%;margin-top:14px}.sign td{width:50%;text-align:center;vertical-align:top;font-weight:bold;height:110px}
@@ -1535,8 +1537,8 @@ function quoteHtml(q, stamp, missing){
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
-      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:bottom;padding:6px">${esc(userLabel(q.sale_id))}</td></tr></table>`
-      : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">NGƯỜI BÁO GIÁ</div><div style="height:70px"></div><div class="b">${esc(userLabel(q.sale_id))}</div></div>`}
+      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:bottom;padding:6px">${signImg || `<div style="height:60px"></div>`}<div>${esc(who)}</div></td></tr></table>`
+      : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">NGƯỜI BÁO GIÁ</div>${signImg || `<div style="height:70px"></div>`}<div class="b">${esc(who)}</div></div>`}
   </div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
@@ -2156,6 +2158,20 @@ function exportCK(){
 }
 
 // ===== Quản trị =====
+// Đọc ảnh (chữ ký/dấu), thu nhỏ, bỏ nền trắng/giấy thành trong suốt, cắt sát nét
+function cleanImg(f, max){
+  return new Promise(res => { const im = new Image(), u = URL.createObjectURL(f);
+    im.onload = () => { URL.revokeObjectURL(u); const r = Math.min(1, max/Math.max(im.width, im.height)), W = Math.round(im.width*r), H = Math.round(im.height*r);
+      const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"); g.drawImage(im, 0, 0, W, H);
+      const d = g.getImageData(0, 0, W, H), p = d.data; let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let i = 0; i < p.length; i += 4) { const lum = (p[i]+p[i+1]+p[i+2])/3, a = Math.max(0, Math.min(255, (225-lum)*255/110)) * p[i+3]/255; p[i+3] = a;
+        if (a > 60) { const k = i/4, x = k % W, y = (k - x)/W; if (x<x0) x0=x; if (x>x1) x1=x; if (y<y0) y0=y; if (y>y1) y1=y; } }
+      if (x1 < 0) return res(null);
+      g.putImageData(d, 0, 0); x0 = Math.max(0,x0-4); y0 = Math.max(0,y0-4); x1 = Math.min(W-1,x1+4); y1 = Math.min(H-1,y1+4);
+      const o = document.createElement("canvas"); o.width = x1-x0+1; o.height = y1-y0+1; o.getContext("2d").drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+      res(o.toDataURL("image/png")); };
+    im.onerror = () => { URL.revokeObjectURL(u); res(null); }; im.src = u; });
+}
 function renderAdmin(){
   $("#main").innerHTML = `
   <div class="card"><h3 style="margin-top:0">Tài khoản</h3>
@@ -2204,9 +2220,21 @@ function renderAdmin(){
   </div>
   <div class="card"><h3 style="margin-top:0">Dấu treo của công ty (in khi sale tích "In có dấu treo")</h3>
     <p class="muted">Ảnh nền trong suốt (PNG), CHỈ có dấu đỏ tròn, không chữ ký, không tên giám đốc; in ở góc trên bên trái, đè lên phần tên công ty. Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá có tích "In có dấu".</p>
-    <div class="bar" id="st_box">${ENTITIES.map(e=>`<label>${e} <span class="muted" data-st="${e}">…</span><input type="file" accept="image/png,image/webp" data-stamp="${e}"></label>`).join("")}</div>
+    <div class="bar" id="st_box">${ENTITIES.map(e=>`<label>${e} <span class="muted" data-st="${e}">…</span><input type="file" accept="image/*" data-stamp="${e}"></label>`).join("")}</div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Chữ ký người báo giá</h3>
+    <p class="muted">Mỗi nhân viên ký trên giấy trắng bằng bút mực, chụp rõ (chỉ phần chữ ký) rồi tải lên đúng tên. Phần mềm tự bỏ nền trắng. Khi in báo giá, ô Phụ trách báo giá / Người báo giá tự in chữ ký và họ tên (lấy theo ô Họ tên của tài khoản ở bảng trên).</p>
+    <div class="tw"><table><thead><tr><th>Họ tên</th><th>Vai trò</th><th>Chữ ký</th><th>Tải ảnh chữ ký</th><th></th></tr></thead><tbody>${S.profiles.filter(p=>p.active!==false && ["sale","admin","truongphong","sep","giamdoc"].includes(p.role)).map(p=>`<tr><td>${esc(p.full_name||"")}</td><td>${esc(ROLES[p.role]||p.role)}</td><td data-sg="${p.id}"><span class="muted">…</span></td><td><input type="file" accept="image/*" data-sign="${p.id}"></td><td><button class="b" data-sgdel="${p.id}">Xóa</button></td></tr>`).join("")}</tbody></table></div>
   </div>
   `;
+  sb.rpc("sign_status").then(({data}) => $("#main").querySelectorAll("[data-sg]").forEach(el => { const r=(Array.isArray(data)?data:[]).find(x=>x.user_id===el.dataset.sg); el.innerHTML = r ? `<span class="tag ok">đã có (${fmtD(r.updated_at.slice(0,10))})</span>` : `<span class="tag bad">chưa có</span>`; }));
+  $("#main").querySelectorAll("[data-sign]").forEach(inp => inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return; const img = await cleanImg(f, 600);
+    if (!img) return toast("Không đọc được ảnh");
+    const { error } = await sb.rpc("set_user_sign", { uid:inp.dataset.sign, img }); if (error) return toast(error.message);
+    toast("Đã lưu chữ ký"); renderAdmin(); });
+  $("#main").querySelectorAll("[data-sgdel]").forEach(b => b.onclick = async () => {
+    const { error } = await sb.rpc("set_user_sign", { uid:b.dataset.sgdel, img:"" }); if (error) return toast(error.message); toast("Đã xóa chữ ký"); renderAdmin(); });
   $("#im_go").onclick = importPrepare;
   $("#bk_x").onclick = () => backupAll("xlsx");
   $("#bk_j").onclick = () => backupAll("json");
@@ -2215,7 +2243,7 @@ function renderAdmin(){
   sb.rpc("stamp_status").then(({data}) => ENTITIES.forEach(e => { const r=(data||[]).find(x=>x.company===e), el=$(`[data-st="${e}"]`); if (el) el.innerHTML = r ? `<span class="tag ok">đã có (${fmtD(r.updated_at.slice(0,10))})</span>` : `<span class="tag bad">chưa có</span>`; }));
   $("#main").querySelectorAll("[data-stamp]").forEach(inp => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
-    const img = await new Promise(res => { const im=new Image(), u=URL.createObjectURL(f); im.onload=()=>{ const r=Math.min(1,600/Math.max(im.width,im.height)); const c=document.createElement("canvas"); c.width=Math.round(im.width*r); c.height=Math.round(im.height*r); c.getContext("2d").drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(u); res(c.toDataURL("image/webp",0.85)); }; im.onerror=()=>res(null); im.src=u; });
+    const img = await cleanImg(f, 600);
     if (!img) return toast("Không đọc được ảnh");
     const { error } = await sb.rpc("set_stamp", { comp:inp.dataset.stamp, img });
     if (error) return toast(error.message);
