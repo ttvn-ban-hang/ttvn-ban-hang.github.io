@@ -1496,7 +1496,7 @@ function quoteHtml(q, stamp, missing){
     <tr><td colspan="${span}" class="b">Tổng tiền hàng đã bao gồm thuế VAT</td><td class="r b">${num(sub+vatAmt)}</td><td colspan="${tail}"></td></tr>`
     : `<tr><td colspan="${span}" class="b c">Tổng tiền hàng</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>`;
   const head = isPC
-    ? `<table class="hd box"><tr><td style="width:24%" class="c"><img src="${base+C.logo}" class="logo"></td><td><div class="cn">${C.name}</div>${C.info.map(t=>`<div>${t}</div>`).join("")}</td></tr></table>`
+    ? `<table class="hd box"><tr><td style="width:24%;border-right:1px solid #000" class="c"><img src="${base+C.logo}" class="logo"></td><td><div class="cn">${C.name}</div>${C.info.map(t=>`<div>${t}</div>`).join("")}</td></tr></table>`
     : `<table class="hd"><tr><td style="width:24%"><img src="${base+C.logo}" class="logo"></td><td class="c"><div class="cn" style="font-size:17px">${C.name}</div>${C.info.map(t=>`<div class="b">${t}</div>`).join("")}</td></tr></table><hr>`;
   return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Báo giá ${esc(q.quote_no||"")}</title><style>
     @page{size:A4;margin:12mm 10mm 14mm;@bottom-right{content:"Trang " counter(page) "/" counter(pages);font:italic 11px "Times New Roman",serif}}
@@ -1504,7 +1504,7 @@ function quoteHtml(q, stamp, missing){
     body{font-family:"Times New Roman",Times,serif;font-size:13px;color:#000;margin:0}
     .wrap{max-width:190mm;margin:0 auto}
     table{border-collapse:collapse;width:100%}
-    .hd td{vertical-align:middle;padding:4px 6px}.hd.box{border:1px solid #000}
+    .hd td{vertical-align:middle;padding:4px 6px}.hd.box{border-bottom:1px solid #000}.frame{border:1px solid #000}.fin{padding:1mm 3mm 3mm}
     .logo{max-width:140px;max-height:95px}
     .cn{font-weight:bold;font-size:15px;text-align:center;margin-bottom:4px}
     hr{border:0;border-top:2px solid #555;margin:6px 0 10px}
@@ -1517,7 +1517,7 @@ function quoteHtml(q, stamp, missing){
     .c{text-align:center}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}
     .spec{font-size:12px;margin-top:4px}.st{color:#1a3ec2;font-weight:bold;text-decoration:underline;margin-bottom:2px}
     .pi{max-width:120px;max-height:110px}
-    .hdw{position:relative}.stamp{position:absolute;top:1mm;left:-4mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
+    .hdw{position:relative}.stamp{position:absolute;top:1mm;left:-1mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
     .signblk{width:88mm;margin:14px 0 0 auto;text-align:center;page-break-inside:avoid}
     .terms{margin-top:8px;font-style:italic;white-space:pre-wrap}
     .sign{width:100%;margin-top:14px}.sign td{width:50%;text-align:center;vertical-align:top;font-weight:bold;height:110px}
@@ -1525,7 +1525,7 @@ function quoteHtml(q, stamp, missing){
     .tools button{font-size:14px;padding:8px 14px;cursor:pointer}
     @media print{.tools{display:none}}
   </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu treo của công ty</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
-    ${head}<div class="hdw">${stamp?`<img src="${stamp}" class="stamp">`:""}
+    <div class="${isPC?"frame":""}">${head}<div class="${isPC?"fin":""}"><div class="hdw">${stamp?`<img src="${stamp}" class="stamp">`:""}
     <h1>BÁO GIÁ</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
     <div class="dt">${dateTxt}</div>
     <div class="to"><b>Kính gửi : ${esc(q.to_name||"")}</b></div>
@@ -1538,7 +1538,7 @@ function quoteHtml(q, stamp, missing){
     ${isPC
       ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;padding:6px"><div>${esc(who)}</div>${tel?`<div style="font-weight:normal;margin-top:4px">DĐ: ${esc(tel)}</div>`:""}</td></tr></table>`
       : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">NGƯỜI BÁO GIÁ</div><div class="b" style="margin-top:14px">${esc(who)}</div>${tel?`<div style="margin-top:2px">DĐ: ${esc(tel)}</div>`:""}</div>`}
-  </div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
+  </div></div></div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
 // ===== Mua hàng NCC (đối soát) =====
