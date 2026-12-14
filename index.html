@@ -979,7 +979,7 @@ const COMPANY = {
     info:["Trụ sở : Thôn Dậu, Hoài Đức, Hà Nội","Nhà máy : Số 11, Ngách 68, ngõ 467, Đ. Lĩnh Nam, Q. Hoàng Mai, TP HN","Email: cokhipro68@gmail.com &nbsp; Website : cokhipro.com","Điện thoại : 02473.099.111 &nbsp;&nbsp; Hotline 0943.301.886"],
     terms:"1. Giao hàng\nTheo từng mục hàng trên bảng báo giá.\n2. Báo giá chưa bao gồm VAT.\nBáo giá có hiệu lực trong vòng 1 tháng.\n3. Thanh toán\nThanh toán bằng tiền mặt hoặc chuyển khoản trong 15-30 ngày kể từ khi giao hàng và chứng từ thanh toán, theo số tài khoản 30328888888, tại ngân hàng ACB, PGD Hoàng Mai, Hà Nội." },
   "TT vina": { logo:"logo-ttvina.png", name:"CÔNG TY TNHH CÔNG NGHIỆP T&amp;T VINA",
-    info:["Đ/C: Nhà ông Đào, Thôn Nhạo Sơn, X. Thụy Anh, Hưng Yên","VPGD: Số nhà 11, ngách 68, ngõ 467 đường Lĩnh Nam, Phường Vĩnh Hưng, TP.Hà Nội","Email: T2t.vina@gmail.com &nbsp;&nbsp; Hotline 0915.168.824"],
+    info:["Đ/C: Nhà ông Đảo, Thôn Nhạo Sơn, X. Thụy Anh, Hưng Yên","VPGD: Số nhà 11, ngách 68, ngõ 467 đường Lĩnh Nam, Phường Vĩnh Hưng, TP.Hà Nội","Email: T2t.vina@gmail.com &nbsp;&nbsp; Hotline 0915.168.824"],
     terms:"1. Giao hàng\nTheo từng mục hàng trên bảng báo giá.\n2. Báo giá chưa bao gồm VAT (8%, 10%).\nBáo giá có hiệu lực trong vòng 1 tháng.\n3. Thanh toán\nThanh toán bằng tiền mặt hoặc chuyển khoản trong 15-30 ngày kể từ khi giao hàng và chứng từ thanh toán, theo số tài khoản 128821888888, tại Ngân hàng TMCP Á Châu (ACB), Chi nhánh Định Công, PGD Hoàng Mai." }
 };
 // Tính giá 1 dòng (tất cả theo 1 đơn vị)
@@ -1238,7 +1238,7 @@ async function editQuote(id){
       const wasAuto = !$("#qh_no").value || $("#qh_no").value===q._autoNo;
       readHead(); const c = custOf(q.customer_id); if (!c) return;
       if (wasAuto) { q._autoNo = suggestQuoteNo(q); $("#qh_no").value = q._autoNo; }
-      $("#qh_to").value = c.name || c.code; $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || ((c.code||"").match(/-\s*((Ms|Mr|Mrs|Chị|Anh)\.?\s*.+)$/i)?.[1] || "");
+      $("#qh_to").value = coName(c.name || c.code); $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || ((c.code||"").match(/-\s*((Ms|Mr|Mrs|Chị|Anh)\.?\s*.+)$/i)?.[1] || "");
       const kh = c.pricing_type==="chiet_khau" ? c.pricing_percent : null;
       if (kh!==null && kh!==undefined && confirm(`Khách ${c.code} đang để chiết khấu ${kh}%. Điền ${kh}% vào cột % KH cho các dòng chưa có?`)) {
         q._kh = kh; q.lines.forEach((x,i)=>{ if (x.kh_rate===null||x.kh_rate===""||x.kh_rate===undefined) { x.kh_rate=kh; if (qLnEff(x)!==null && n0(x.buy)) x.price=qPriceFromLn(x); } });
@@ -1472,6 +1472,8 @@ async function printQuote(id){
   }
   return !!stamp;
 }
+// Tên công ty khách, bỏ phần người mua ở cuối (vd "CÔNG TY ABC-Ms.Oanh" -> "CÔNG TY ABC")
+function coName(t){ return (t||"").replace(/\s*[-–(,]\s*(Ms|Mr|Mrs|Miss|Mss|Chị|Anh|C|A)\.?\s+?[^-–]*\)?\s*$/i, "").replace(/\s*[-–]\s*(Ms|Mr|Mrs|Miss)\.?\S*\s*$/i,"").trim(); }
 function quoteHtml(q, stamp, missing){
   const sp = S.profiles.find(x=>x.id===q.sale_id) || {}, who = (sp.full_name||"").replace(/\s+/g," ").trim(), tel = (sp.phone||"").trim();
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
@@ -1530,7 +1532,7 @@ function quoteHtml(q, stamp, missing){
     <div class="${isPC?"frame":""}">${head}<div class="${isPC?"fin":""}"><div class="hdw">${stamp?`<img src="${stamp}" class="stamp">`:""}
     <h1>BÁO GIÁ</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
     <div class="dt">${dateTxt}</div>
-    <div class="to"><b>Kính gửi : ${esc(q.to_name||"")}</b></div>
+    <div class="to"><b>Kính gửi : ${esc(coName(q.to_name))}</b></div>
     ${q.to_address?`<div class="to">${isPC?"Địa chỉ":"Đ/C"} : ${esc(q.to_address)}</div>`:""}
     ${q.to_contact?`<div class="to">Đại diện : ${esc(q.to_contact)}</div>`:""}
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div></div>
