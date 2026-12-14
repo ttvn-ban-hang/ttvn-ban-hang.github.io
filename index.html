@@ -1464,8 +1464,7 @@ async function printQuote(id){
   const q = await getQuote(id); if (!q) { w.close(); return; }
   let stamp = null;
   if (q.with_stamp) { const r = await sb.rpc("quote_stamp", { qid:id }); stamp = r.data || null; }
-  const sign = (await sb.rpc("quote_sign", { qid:id })).data || null;
-  w.document.open(); w.document.write(quoteHtml(q, stamp, q.with_stamp && !stamp, sign)); w.document.close();
+  w.document.open(); w.document.write(quoteHtml(q, stamp, q.with_stamp && !stamp)); w.document.close();
   if (stamp && !q.locked && canEdit()) {
     const { data } = await sb.from("quotes").update({ locked:true }).eq("id",id).select("id,locked").single();
     const b = (S._quotes||[]).find(x=>x.id===id); if (b && data) b.locked = data.locked;
@@ -1473,8 +1472,8 @@ async function printQuote(id){
   }
   return !!stamp;
 }
-function quoteHtml(q, stamp, missing, sign){
-  const who = (userLabel(q.sale_id)||"").replace(/\s+/g," ").trim(), signImg = sign ? `<img src="${sign}" class="sgn">` : "";
+function quoteHtml(q, stamp, missing){
+  const sp = S.profiles.find(x=>x.id===q.sale_id) || {}, who = (sp.full_name||"").replace(/\s+/g," ").trim(), tel = (sp.phone||"").trim();
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
   const d = q.quote_date.split("-"), dateTxt = `Hà Nội, ngày ${d[2]} tháng ${d[1]} năm ${d[0]}`;
   const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code), hasDel = true;
@@ -1518,7 +1517,7 @@ function quoteHtml(q, stamp, missing, sign){
     .c{text-align:center}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}
     .spec{font-size:12px;margin-top:4px}.st{color:#1a3ec2;font-weight:bold;text-decoration:underline;margin-bottom:2px}
     .pi{max-width:120px;max-height:110px}
-    .sgn{display:block;margin:6px auto 4px;max-height:22mm;max-width:60mm}.hdw{position:relative}.stamp{position:absolute;top:-5mm;left:${isPC?44:49}mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
+    .hdw{position:relative}.stamp{position:absolute;top:-5mm;left:${isPC?44:49}mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
     .signblk{width:88mm;margin:14px 0 0 auto;text-align:center;page-break-inside:avoid}
     .terms{margin-top:8px;font-style:italic;white-space:pre-wrap}
     .sign{width:100%;margin-top:14px}.sign td{width:50%;text-align:center;vertical-align:top;font-weight:bold;height:110px}
@@ -1537,8 +1536,8 @@ function quoteHtml(q, stamp, missing, sign){
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
-      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:bottom;padding:6px">${signImg || `<div style="height:60px"></div>`}<div>${esc(who)}</div></td></tr></table>`
-      : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">NGƯỜI BÁO GIÁ</div>${signImg || `<div style="height:70px"></div>`}<div class="b">${esc(who)}</div></div>`}
+      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;padding:6px"><div>${esc(who)}</div>${tel?`<div style="font-weight:normal;margin-top:4px">DĐ: ${esc(tel)}</div>`:""}</td></tr></table>`
+      : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">NGƯỜI BÁO GIÁ</div><div class="b" style="margin-top:14px">${esc(who)}</div>${tel?`<div style="margin-top:2px">DĐ: ${esc(tel)}</div>`:""}</div>`}
   </div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
@@ -2176,14 +2175,14 @@ function renderAdmin(){
   $("#main").innerHTML = `
   <div class="card"><h3 style="margin-top:0">Tài khoản</h3>
     <div class="bar">
-      <label>Họ tên<input id="u_name"></label>
+      <label>Họ tên<input id="u_name"></label><label>Số di động (in báo giá)<input id="u_phone" placeholder="0912.345.678"></label>
       <label>Tên đăng nhập (không dấu, không cách)<input id="u_user" autocapitalize="none" placeholder="vd: lephuong" oninput="this.nextElementSibling.textContent=this.value?'Sẽ là: '+slugUser(this.value):''"><span class="muted" style="font-size:12px"></span></label>
       <label>Mật khẩu<input id="u_pw" placeholder="tối thiểu 6 ký tự"></label>
       <label>Vai trò<select id="u_role">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k==="sale"?"selected":""}>${v}</option>`).join("")}</select></label>
       <button class="b p" id="u_add">Tạo tài khoản</button>
     </div>
-    <div class="tw"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Công ty (kế toán)</th><th>Đang dùng</th><th></th></tr></thead>
-    <tbody>${S.profiles.map(p=>`<tr><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
+    <div class="tw"><table><thead><tr><th>Họ tên</th><th title="In ở ô Phụ trách báo giá">Số di động</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Công ty (kế toán)</th><th>Đang dùng</th><th></th></tr></thead>
+    <tbody>${S.profiles.map(p=>`<tr><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td><input data-phone="${p.id}" value="${esc(p.phone||"")}" placeholder="0912.345.678" style="width:120px"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
       <td><select data-role="${p.id}" ${p.id===S.me.id?"disabled":""}><option value=""></option>${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${p.role===k?"selected":""}>${v}</option>`).join("")}</select></td>
       <td>${p.role==="ketoan"?`<select data-entity="${p.id}" title="Kế toán chỉ xem được khách, NCC, đơn hàng của công ty được chọn. Cả 2: xem tất cả."><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${p.entity===e?"selected":""}>${e}</option>`).join("")}</select>`:""}</td>
       <td><input type="checkbox" data-active="${p.id}" ${p.active?"checked":""} ${p.id===S.me.id?"disabled":""}></td>
@@ -2222,19 +2221,7 @@ function renderAdmin(){
     <p class="muted">Ảnh nền trong suốt (PNG), CHỈ có dấu đỏ tròn, không chữ ký, không tên giám đốc; in ở góc trên bên trái, đè lên phần tên công ty. Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá có tích "In có dấu".</p>
     <div class="bar" id="st_box">${ENTITIES.map(e=>`<label>${e} <span class="muted" data-st="${e}">…</span><input type="file" accept="image/*" data-stamp="${e}"></label>`).join("")}</div>
   </div>
-  <div class="card"><h3 style="margin-top:0">Chữ ký người báo giá</h3>
-    <p class="muted">Mỗi nhân viên ký trên giấy trắng bằng bút mực, chụp rõ (chỉ phần chữ ký) rồi tải lên đúng tên. Phần mềm tự bỏ nền trắng. Khi in báo giá, ô Phụ trách báo giá / Người báo giá tự in chữ ký và họ tên (lấy theo ô Họ tên của tài khoản ở bảng trên).</p>
-    <div class="tw"><table><thead><tr><th>Họ tên</th><th>Vai trò</th><th>Chữ ký</th><th>Tải ảnh chữ ký</th><th></th></tr></thead><tbody>${S.profiles.filter(p=>p.active!==false && ["sale","admin","truongphong","sep","giamdoc"].includes(p.role)).map(p=>`<tr><td>${esc(p.full_name||"")}</td><td>${esc(ROLES[p.role]||p.role)}</td><td data-sg="${p.id}"><span class="muted">…</span></td><td><input type="file" accept="image/*" data-sign="${p.id}"></td><td><button class="b" data-sgdel="${p.id}">Xóa</button></td></tr>`).join("")}</tbody></table></div>
-  </div>
   `;
-  sb.rpc("sign_status").then(({data}) => $("#main").querySelectorAll("[data-sg]").forEach(el => { const r=(Array.isArray(data)?data:[]).find(x=>x.user_id===el.dataset.sg); el.innerHTML = r ? `<span class="tag ok">đã có (${fmtD(r.updated_at.slice(0,10))})</span>` : `<span class="tag bad">chưa có</span>`; }));
-  $("#main").querySelectorAll("[data-sign]").forEach(inp => inp.onchange = async () => {
-    const f = inp.files[0]; if (!f) return; const img = await cleanImg(f, 600);
-    if (!img) return toast("Không đọc được ảnh");
-    const { error } = await sb.rpc("set_user_sign", { uid:inp.dataset.sign, img }); if (error) return toast(error.message);
-    toast("Đã lưu chữ ký"); renderAdmin(); });
-  $("#main").querySelectorAll("[data-sgdel]").forEach(b => b.onclick = async () => {
-    const { error } = await sb.rpc("set_user_sign", { uid:b.dataset.sgdel, img:"" }); if (error) return toast(error.message); toast("Đã xóa chữ ký"); renderAdmin(); });
   $("#im_go").onclick = importPrepare;
   $("#bk_x").onclick = () => backupAll("xlsx");
   $("#bk_j").onclick = () => backupAll("json");
@@ -2254,10 +2241,13 @@ function renderAdmin(){
     const body = { action:"create", full_name:$("#u_name").value, username:$("#u_user").value, password:$("#u_pw").value, role:$("#u_role").value };
     const r = await callAdmin(body);
     if (r.error) return toast(r.error);
-    toast(`Đã tạo tài khoản. Tên đăng nhập: ${slugUser(body.username)}`); await loadAll(); renderAdmin();
+    await loadAll(); const ph = $("#u_phone").value.trim(), np = S.profiles.find(p => p.email===slugUser(body.username)+"@"+EMAIL_DOMAIN);
+    if (ph && np) { await sb.from("profiles").update({ phone:ph }).eq("id", np.id); np.phone = ph; }
+    toast(`Đã tạo tài khoản. Tên đăng nhập: ${slugUser(body.username)}`); renderAdmin();
   };
   const upd = async (id, patch) => { const { error } = await sb.from("profiles").update(patch).eq("id",id); if (error) toast(error.message); else { toast("Đã lưu"); await loadAll(); } };
   $("#main").querySelectorAll("[data-name]").forEach(i=>i.onchange=()=>upd(i.dataset.name,{full_name:i.value}));
+  $("#main").querySelectorAll("[data-phone]").forEach(i=>i.onchange=()=>upd(i.dataset.phone,{phone:i.value.trim()||null}));
   $("#main").querySelectorAll("[data-role]").forEach(i=>i.onchange=()=>upd(i.dataset.role,{role:i.value||null}));
   $("#main").querySelectorAll("[data-entity]").forEach(i=>i.onchange=()=>upd(i.dataset.entity,{entity:i.value||null}));
   $("#main").querySelectorAll("[data-active]").forEach(i=>i.onchange=()=>upd(i.dataset.active,{active:i.checked}));
