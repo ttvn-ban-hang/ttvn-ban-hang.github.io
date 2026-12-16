@@ -773,11 +773,12 @@ function editCustomer(id, onSaved){
     <label style="grid-column:1/-1">Ghi chú<input name="note" value="${esc(c.note||"")}"></label>
     <div style="grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px"><b>Mẫu in báo giá riêng của khách</b> <span class="muted">(để trống = mẫu chuẩn)</span>
       <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px">
-        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_zh" ${c.quote_style?.zh?"checked":""}> Song ngữ Việt–Trung</label>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_bi" ${c.quote_style?.lang||c.quote_style?.zh?"checked":""}> Song ngữ</label>
+        <label style="flex-direction:row;align-items:center;gap:6px">Ngôn ngữ thứ 2<select name="qs_lang">${QLANGS.map(([k,v])=>`<option value="${k}" ${(c.quote_style?.lang||(c.quote_style?.zh?"zh":""))===k?"selected":""}>Việt – ${v}</option>`).join("")}</select></label>
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_code_note" ${c.quote_style?.code_note?"checked":""}> Mã hàng khách in ở cột Ghi chú</label>
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_disc" ${c.quote_style?.disc?"checked":""}> 2 cột đơn giá trước / sau giảm</label>
       </div></div>
-    <label style="grid-column:1/-1">Điều khoản mặc định khi báo giá cho khách này (để trống = điều khoản chuẩn của công ty)<textarea name="quote_terms" rows="4">${esc(c.quote_terms||"")}</textarea></label>
+    <label style="grid-column:1/-1">Điều khoản mặc định khi báo giá cho khách này (để trống = điều khoản chuẩn của công ty; khách song ngữ thì dán điều khoản song ngữ vào đây)<textarea name="quote_terms" rows="4">${esc(c.quote_terms||"")}</textarea></label>
   </div><div class="err" id="cerr"></div></div>
   <div class="df"><button type="button" class="b p" id="csave">Lưu</button></div></form>`;
   dlg.showModal();
@@ -786,7 +787,8 @@ function editCustomer(id, onSaved){
     ["code","short_code","name","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
     if (o.short_code) o.short_code = o.short_code.toUpperCase();
     o.quote_terms = (fd.get("quote_terms")||"").trim() || null;
-    o.quote_style = Object.fromEntries(["zh","code_note","disc"].filter(k=>fd.get("qs_"+k)).map(k=>[k,true]));
+    o.quote_style = Object.fromEntries(["code_note","disc"].filter(k=>fd.get("qs_"+k)).map(k=>[k,true]));
+    if (fd.get("qs_bi")) o.quote_style.lang = fd.get("qs_lang") || "zh";
     o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
     const miss = [["code","Mã KH"],["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!o[k]).map(([,l])=>l);
@@ -1523,12 +1525,25 @@ async function printQuote(id){
 }
 // Tên công ty khách, bỏ phần người mua ở cuối (vd "CÔNG TY ABC-Ms.Oanh" -> "CÔNG TY ABC")
 function coName(t){ return (t||"").replace(/\s*[-–(,]\s*(Ms|Mr|Mrs|Miss|Mss|Chị|Anh|C|A)\.?\s+?[^-–]*\)?\s*$/i, "").replace(/\s*[-–]\s*(Ms|Mr|Mrs|Miss)\.?\S*\s*$/i,"").trim(); }
+// Song ngữ báo giá: khóa = chữ Trung; thêm ngôn ngữ mới thì thêm 1 bảng ở đây + 1 dòng trong QLANGS
+const QLANGS = [["zh","Trung"],["en","Anh"],["ko","Hàn"]];
+const QL = {
+  en:{"报价单":"QUOTATION","公司名称":"Company","地址":"Address","客户收报价":"Attention","负责人":"Sales person","电话":"Phone","报价日期":"Date",
+    "首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！":"Thank you for your interest in our products. We are pleased to quote the following items:",
+    "产品名称":"Part Name","图像":"Picture","物料编码":"Code","单位":"Unit","数量":"Qty","单价（越南盾）":"Unit price (VND)","总共":"Total (VND)","交货期":"Delivery","笔记":"Remarks",
+    "未含增值税合计":"Total before VAT","增值税":"VAT","含增值税总计":"Total incl. VAT","合计":"Total","条款":"Terms","订单确认":"Order confirmation","报价审批":"Quotation approval","签字盖章":"Signature & stamp"},
+  ko:{"报价单":"견적서","公司名称":"회사명","地址":"주소","客户收报价":"수신자","负责人":"담당자","电话":"전화","报价日期":"견적일",
+    "首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！":"귀사의 관심에 감사드리며, 아래와 같이 견적을 드립니다.",
+    "产品名称":"품명","图像":"이미지","物料编码":"품번","单位":"단위","数量":"수량","单价（越南盾）":"단가 (VND)","总共":"금액 (VND)","交货期":"납기","笔记":"비고",
+    "未含增值税合计":"합계 (부가세 별도)","增值税":"부가세","含增值税总计":"합계 (부가세 포함)","合计":"합계","条款":"조건","订单确认":"주문 확인","报价审批":"견적 승인","签字盖章":"서명 및 날인"}
+};
 function quoteHtml(q, stamp, missing){
   const sp = S.profiles.find(x=>x.id===q.sale_id) || {}, who = (sp.full_name||"").replace(/\s+/g," ").trim(), tel = (sp.phone||"").trim();
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
   const d = q.quote_date.split("-");
-  const QS = custOf(q.customer_id)?.quote_style || {}, zh = !!QS.zh, disc = !!QS.disc, codeNote = !!QS.code_note;
-  const L = (vi, cn) => zh && cn ? `${vi}/ ${cn}` : vi, LB = (vi, en, cn) => zh ? `${vi}<br>${cn}` : `${vi}<br>(${en})`;
+  const QS = custOf(q.customer_id)?.quote_style || {}, lang = QS.lang || (QS.zh ? "zh" : ""), zh = !!lang, disc = !!QS.disc, codeNote = !!QS.code_note;
+  const T = cn => lang==="zh" || !QL[lang] ? cn : (QL[lang][cn] || cn);
+  const L = (vi, cn) => zh && cn ? `${vi}/ ${T(cn)}` : vi, LB = (vi, en, cn) => zh ? `${vi}<br>${T(cn)}` : `${vi}<br>(${en})`;
   const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = !codeNote && lines.some(x=>x.code), hasDel = true;
   const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100);
   const isPC = q.company==="TTPC";
@@ -1582,12 +1597,12 @@ function quoteHtml(q, stamp, missing){
     @media print{.tools{display:none}}
   </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu + chữ ký giám đốc</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
     <div class="${isPC?"frame":""}">${head}<div class="${isPC?"fin":""}"><div class="hdw">
-    <h1>BÁO GIÁ${zh?" / 报价单":""}</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
+    <h1>BÁO GIÁ${zh?" / "+T("报价单"):""}</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
     <table class="info"><tr><td class="il">${zh?L("Công ty","公司名称"):"Kính gửi"}</td><td class="ic">:</td><td class="iv b">${esc(coName(q.to_name))}</td><td class="ig"></td><td class="il">${L("Phụ trách BG","负责人")}</td><td class="ic">:</td><td class="iv b iw">${esc(who)}</td></tr>
     <tr><td class="il">${zh?L("Địa chỉ","地址"):isPC?"Địa chỉ":"Đ/C"}</td><td class="ic">:</td><td class="iv">${esc(q.to_address||"")}</td><td class="ig"></td><td class="il">${L("SĐT","电话")}</td><td class="ic">:</td><td class="iv iw">${esc(tel)}</td></tr>
     <tr><td class="il">${zh?L("Người nhận BG","客户收报价"):"Đại diện"}</td><td class="ic">:</td><td class="iv">${esc(q.to_contact||"")}</td><td class="ig"></td><td class="il">${L("Ngày BG","报价日期")}</td><td class="ic">:</td><td class="iv iw">${d[2]}/${d[1]}/${d[0]}</td></tr></table>
-    <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :${zh?"<br>首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！":""}</div></div>
-    <table class="items"><thead><tr><th>${zh?"STT":"No"}</th><th>${LB("Tên sản phẩm","Part Name","产品名称")}</th>${hasImg?`<th>${LB("Hình ảnh","Picture","图像")}</th>`:""}${hasCode?`<th>${LB("Mã hàng","Code","物料编码")}</th>`:""}<th>${LB("Đơn vị","Unit","单位")}</th><th>${LB("Số lượng","Qty","数量")}</th>${disc?`<th>Đơn giá<br>trước giảm<br>(VND)</th><th>Đơn giá<br>sau giảm<br>(VND)</th>`:`<th>${zh?"Đơn giá<br>单价（越南盾）":"Đơn giá<br>(Unit price)<br>(VND)"}</th>`}<th>${zh?"Thành tiền<br>总共":"Thành tiền<br>(Total)<br>(VND)"}</th>${hasDel?`<th>${LB("Giao hàng","Delivery","交货期")}</th>`:""}<th>${LB(codeNote?"Ghi chú":"Ghi chú","Remarks","笔记")}</th></tr></thead>
+    <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :${zh?"<br>"+T("首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！"):""}</div></div>
+    <table class="items"><thead><tr><th>${zh?"STT":"No"}</th><th>${LB("Tên sản phẩm","Part Name","产品名称")}</th>${hasImg?`<th>${LB("Hình ảnh","Picture","图像")}</th>`:""}${hasCode?`<th>${LB("Mã hàng","Code","物料编码")}</th>`:""}<th>${LB("Đơn vị","Unit","单位")}</th><th>${LB("Số lượng","Qty","数量")}</th>${disc?`<th>Đơn giá<br>trước giảm<br>(VND)</th><th>Đơn giá<br>sau giảm<br>(VND)</th>`:`<th>${zh?"Đơn giá<br>"+T("单价（越南盾）"):"Đơn giá<br>(Unit price)<br>(VND)"}</th>`}<th>${zh?"Thành tiền<br>"+T("总共"):"Thành tiền<br>(Total)<br>(VND)"}</th>${hasDel?`<th>${LB("Giao hàng","Delivery","交货期")}</th>`:""}<th>${LB(codeNote?"Ghi chú":"Ghi chú","Remarks","笔记")}</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>${L("Điều khoản","条款")}</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
