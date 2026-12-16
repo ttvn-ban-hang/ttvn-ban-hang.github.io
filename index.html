@@ -1505,7 +1505,7 @@ function coName(t){ return (t||"").replace(/\s*[-–(,]\s*(Ms|Mr|Mrs|Miss|Mss|Ch
 function quoteHtml(q, stamp, missing){
   const sp = S.profiles.find(x=>x.id===q.sale_id) || {}, who = (sp.full_name||"").replace(/\s+/g," ").trim(), tel = (sp.phone||"").trim();
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
-  const d = q.quote_date.split("-"), dateTxt = `Hà Nội, ngày ${d[2]} tháng ${d[1]} năm ${d[0]}`;
+  const d = q.quote_date.split("-");
   const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code), hasDel = true;
   const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100);
   const isPC = q.company==="TTPC";
@@ -1541,7 +1541,7 @@ function quoteHtml(q, stamp, missing){
     .cn{font-weight:bold;font-size:15px;text-align:center;margin-bottom:4px}
     hr{border:0;border-top:2px solid #555;margin:6px 0 10px}
     h1{text-align:center;font-size:22px;margin:12px 0 2px}
-    .no{text-align:center;font-weight:bold;margin-bottom:6px}
+    .no{text-align:center;font-weight:bold;margin-bottom:4px}
     .dt{text-align:right;font-style:italic;margin:6px 0 10px}
     .to{font-style:italic;margin:4px 0}.to b{font-style:italic}
     .items th,.items td{border:1px solid #000;padding:5px 6px;vertical-align:middle}
@@ -1549,8 +1549,8 @@ function quoteHtml(q, stamp, missing){
     .c{text-align:center}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}
     .spec{font-size:12px;margin-top:4px}.st{color:#1a3ec2;font-weight:bold;text-decoration:underline;margin-bottom:2px}
     .pi{max-width:120px;max-height:110px}
-    .hdw{position:relative}.tob{display:flex;gap:10px;align-items:flex-start}.tol{flex:1}.qby{text-align:center;min-width:62mm;line-height:1.5}
-    .gd{display:block;margin:4px auto 0;max-height:45mm;max-width:75mm;width:auto}.sign2{width:100%;margin-top:14px;page-break-inside:avoid}.sign2 td{width:50%;text-align:center;vertical-align:top}
+    .hdw{position:relative}.info{width:100%;border-collapse:collapse;margin:8px 0 2px}.fin .info{width:calc(100% - 24px);margin:8px 12px 2px}.info td{padding:2px 0;vertical-align:top;line-height:1.4}.il{white-space:nowrap;width:1%}.ic{width:1%;padding:2px 6px!important}.ig{width:8mm}.iw{width:44mm}
+    .gd{display:block;margin:6px auto 2px;max-height:38mm;max-width:70mm;width:auto}.sign2{width:100%;margin-top:14px;page-break-inside:avoid}.sign2 td{width:50%;text-align:center;vertical-align:top}
     .signblk{width:88mm;margin:14px 0 0 auto;text-align:center;page-break-inside:avoid}
     .terms{margin-top:8px;font-style:italic;white-space:pre-wrap}
     .sign{width:100%;margin-top:14px}.sign td{width:50%;text-align:center;vertical-align:top;font-weight:bold;height:110px}
@@ -1560,18 +1560,16 @@ function quoteHtml(q, stamp, missing){
   </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu + chữ ký giám đốc</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
     <div class="${isPC?"frame":""}">${head}<div class="${isPC?"fin":""}"><div class="hdw">
     <h1>BÁO GIÁ</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
-    <div class="dt">${dateTxt}</div>
-    <div class="tob"><div class="tol"><div class="to"><b>Kính gửi : ${esc(coName(q.to_name))}</b></div>
-    ${q.to_address?`<div class="to">${isPC?"Địa chỉ":"Đ/C"} : ${esc(q.to_address)}</div>`:""}
-    ${q.to_contact?`<div class="to">Đại diện : ${esc(q.to_contact)}</div>`:""}</div>
-    <div class="qby"><div class="b">NGƯỜI BÁO GIÁ</div><div class="b" style="margin-top:4px">${esc(who)}</div>${tel?`<div>DĐ: ${esc(tel)}</div>`:""}</div></div>
+    <table class="info"><tr><td class="il">Kính gửi</td><td class="ic">:</td><td class="iv b">${esc(coName(q.to_name))}</td><td class="ig"></td><td class="il">Phụ trách BG</td><td class="ic">:</td><td class="iv b iw">${esc(who)}</td></tr>
+    <tr><td class="il">${isPC?"Địa chỉ":"Đ/C"}</td><td class="ic">:</td><td class="iv">${esc(q.to_address||"")}</td><td class="ig"></td><td class="il">SĐT</td><td class="ic">:</td><td class="iv iw">${esc(tel)}</td></tr>
+    <tr><td class="il">Đại diện</td><td class="ic">:</td><td class="iv">${esc(q.to_contact||"")}</td><td class="ig"></td><td class="il">Ngày BG</td><td class="ic">:</td><td class="iv iw">${d[2]}/${d[1]}/${d[0]}</td></tr></table>
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div></div>
     <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasImg?"<th>Hình ảnh<br>(Picture)</th>":""}${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
-      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đơn đặt hàng</td><td style="height:22px">Duyệt báo giá<div style="font-weight:normal;font-style:italic">(Ký và đóng dấu)</div></td></tr><tr><td></td><td style="vertical-align:middle;padding:6px">${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`
-      : `<table class="sign2"><tr><td><div class="b">XÁC NHẬN ĐƠN ĐẶT HÀNG</div></td><td><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">DUYỆT BÁO GIÁ</div><div style="font-style:italic">(Ký và đóng dấu)</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`}
+      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:auto;padding:8px 6px">Xác nhận đơn đặt hàng</td><td style="height:auto;padding:8px 6px">Duyệt báo giá<div style="font-weight:normal;font-style:italic">(Ký và đóng dấu)</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:36mm"></div>`}</td></tr></table>`
+      : `<table class="sign2"><tr><td><div class="b">XÁC NHẬN ĐƠN ĐẶT HÀNG</div></td><td><div class="b">DUYỆT BÁO GIÁ</div><div style="font-style:italic">(Ký và đóng dấu)</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`}
   </div></div></div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
