@@ -1667,12 +1667,155 @@ const isKetoan = () => S.profile?.role === "ketoan";
 const canAcct = () => ["admin","ketoan"].includes(S.profile?.role);
 const DEFAULT_VAT = 8;
 const lineVat = l => Math.round(n0(l.amount) * n0(l.vat_rate ?? DEFAULT_VAT) / 100);
-const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["noinv","Không lấy HĐ"],["dauvao","Đầu vào HĐ"],["congno","Công nợ khách"],["tracc","Công nợ NCC"]];
+const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["noinv","Không lấy HĐ"],["dauvao","Đầu vào HĐ"],["congno","Công nợ khách"],["tracc","Công nợ NCC"],["hopdong","Theo dõi hợp đồng"]];
 function acctBase(){
   const f = S.filters;
   return S.lines.filter(l => !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" &&
     (!f.asale || l.sale_id===f.asale) && (!f.acust || String(l.customer_id)===f.acust) && (!f.aent || (l.invoice_entity||"")===f.aent || (!l.invoice_entity && !isInvoiced(l))) &&
     (!f.aq || [l.item_name,l.invoice_name,l.po_number,l.invoice_no,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(f.aq.toLowerCase()))));
+}
+// ===== Theo dõi hợp đồng (tab con trong Kế toán; bảng contracts, theo mẫu "BẢNG QUẢN LÝ HỢP ĐỒNG") =====
+const HD_TYPES = ["HĐ Nguyên tắc","HĐ kinh tế","HĐ mua bán","HĐ dịch vụ"];
+const HD_TERMS = ["vô thời hạn","1 năm","2 năm","3 năm","5 năm"];
+const HD_RENEW = ["Tự động gia hạn","Ký phụ lục gia hạn","Ký HĐ mới","Không gia hạn","Thanh lý"];
+const HD_WARN_DAYS = 30;
+const hdYears = t => { const m = String(t||"").match(/(\d+)\s*năm/i); return m ? +m[1] : null; };
+const hdForever = c => /vô\s*thời\s*hạn/i.test(c.term||"") || /tự\s*(động\s*)?gia\s*hạn/i.test((c.renew_option||"")+" "+(c.note||""));
+const hdAutoExpire = (sign, term) => { const y = hdYears(term); if (!sign || !y) return null; const t = new Date(sign+"T00:00:00"); t.setFullYear(t.getFullYear()+y); t.setDate(t.getDate()-1); return new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const hdExpire = c => c.expire_date || hdAutoExpire(c.sign_date, c.term);
+function hdStatus(c){
+  if (/thanh\s*lý/i.test((c.renew_option||"")+" "+(c.note||""))) return ["Đã thanh lý",""];
+  const e = hdExpire(c);
+  if (!e) return hdForever(c) ? ["Vô thời hạn","ok"] : ["Chưa rõ hạn",""];
+  const d = daysBetween(today(), e);
+  if (d < 0) return ["Hết hạn "+(-d)+" ngày","bad"];
+  if (d <= HD_WARN_DAYS) return ["Sắp hết hạn ("+d+" ngày)","warn"];
+  return ["Còn hạn","ok"];
+}
+const hdKey = c => hdStatus(c)[0].startsWith("Hết hạn") ? "het" : hdStatus(c)[0].startsWith("Sắp") ? "sap" : hdStatus(c)[0]==="Vô thời hạn" ? "vo" : hdStatus(c)[0]==="Còn hạn" ? "con" : hdStatus(c)[0]==="Đã thanh lý" ? "tl" : "khac";
+async function loadContracts(force){
+  if (S.contracts && !force) return;
+  const { data, error } = await pageAll(() => sb.from("contracts").select("*").order("id"));
+  if (error) toast("Không tải được hợp đồng: "+error.message);
+  S.contracts = data || [];
+}
+async function renderContracts(){
+  const f = S.filters, myEnt = S.profile?.role==="ketoan" ? (S.profile?.entity||"") : "";
+  if (!S.contracts) { $("#main").innerHTML = `<div class="card">Đang tải hợp đồng…</div>`; await loadContracts(); }
+  if (myEnt) f.hent = myEnt;
+  f.hkind = f.hkind ?? "kh";
+  const q = (f.hq||"").toLowerCase();
+  const pool = S.contracts.filter(c => (!f.hkind || c.kind===f.hkind) && (!f.hent || c.company===f.hent || !c.company));
+  const rows = pool.filter(c => (!f.hst || hdKey(c)===f.hst) && (!f.htype || c.contract_type===f.htype) && (!f.hrecv || (f.hrecv==="no" ? c.sent_date && !c.received_date : !!c.received_date))
+    && (!q || [c.partner_name,c.tax_code,c.contract_no,c.note].some(x=>(x||"").toLowerCase().includes(q))));
+  const nSap = pool.filter(c=>hdKey(c)==="sap").length, nHet = pool.filter(c=>hdKey(c)==="het").length, nRecv = pool.filter(c=>c.sent_date && !c.received_date).length;
+  const chip = (k, n, label, color) => `<span data-hst="${k}" style="cursor:pointer;padding:6px 10px;border-radius:8px;border:2px solid ${f.hst===k?color:"#e5e7eb"};background:${n?"#fff":"#f9fafb"};color:${n?color:"#6b7280"};font-weight:600">${label}: ${num(n)}</span>`;
+  const types = [...new Set(HD_TYPES.concat(S.contracts.map(c=>c.contract_type).filter(Boolean)))];
+  const edit = canAcct();
+  $("#main").innerHTML = `<div class="card">
+    <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
+    <div class="bar" style="margin-bottom:10px;gap:8px">${chip("sap",nSap,"⚠ Sắp hết hạn (≤"+HD_WARN_DAYS+" ngày)","#b45309")} ${chip("het",nHet,"Đã hết hạn","var(--bad)")} <span data-hrecv="no" style="cursor:pointer;padding:6px 10px;border-radius:8px;border:2px solid ${f.hrecv==="no"?"#1d4ed8":"#e5e7eb"};color:${nRecv?"#1d4ed8":"#6b7280"};font-weight:600">Đã gửi, chưa nhận lại HĐ: ${num(nRecv)}</span></div>
+    <div class="bar">
+      <label>Loại<select id="h_kind"><option value="kh" ${f.hkind==="kh"?"selected":""}>Khách hàng</option><option value="ncc" ${f.hkind==="ncc"?"selected":""}>Nhà cung cấp</option><option value="" ${f.hkind===""?"selected":""}>Tất cả</option></select></label>
+      <label>Công ty<select id="h_ent" ${myEnt?"disabled":""}><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.hent===e?"selected":""}>${e}</option>`).join("")}</select></label>
+      <label>Trạng thái<select id="h_st"><option value="">Tất cả</option>${[["con","Còn hạn"],["sap","Sắp hết hạn"],["het","Hết hạn"],["vo","Vô thời hạn"],["tl","Đã thanh lý"],["khac","Chưa rõ hạn"]].map(([k,v])=>`<option value="${k}" ${f.hst===k?"selected":""}>${v}</option>`).join("")}</select></label>
+      <label>Loại HĐ<select id="h_type"><option value="">Tất cả</option>${types.map(t=>`<option ${f.htype===t?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
+      <label>Nhận lại HĐ<select id="h_recv"><option value="">Tất cả</option><option value="no" ${f.hrecv==="no"?"selected":""}>Đã gửi, chưa nhận</option><option value="yes" ${f.hrecv==="yes"?"selected":""}>Đã nhận</option></select></label>
+      <label>Tìm<input id="h_q" value="${esc(f.hq||"")}" placeholder="tên, MST, số HĐ"></label>
+      <button class="b" id="h_xlsx">Tải Excel</button>
+    </div>
+    <div class="bar">${edit?`<button class="b p" id="h_add">+ Thêm hợp đồng</button> <button class="b" id="h_imp">Tải Excel lên (theo mẫu)</button>`:""} <span class="muted">${num(rows.length)} hợp đồng</span></div>
+    <div class="tw"><table><thead><tr><th rowspan="2">TT</th><th rowspan="2">Tên ${f.hkind==="ncc"?"nhà cung cấp":f.hkind==="kh"?"khách hàng":"đối tác"}</th><th rowspan="2">MST</th><th rowspan="2">Số HĐ</th><th rowspan="2">Loại HĐ</th><th rowspan="2">Thời hạn</th><th rowspan="2">Ngày ký</th><th rowspan="2">Ngày hết hạn</th><th colspan="3" style="text-align:center">Gia hạn</th><th rowspan="2">Trạng thái</th><th rowspan="2">Công ty</th><th rowspan="2">Ghi chú</th></tr>
+      <tr><th>Lựa chọn</th><th>Ngày gửi HĐ</th><th>Ngày nhận HĐ</th></tr></thead>
+    <tbody>${rows.map((c,i)=>{ const [st,cl]=hdStatus(c), e=hdExpire(c); return `<tr ${edit?`data-hid="${c.id}" style="cursor:pointer" title="Bấm để sửa"`:""}><td>${i+1}</td><td style="white-space:normal;min-width:220px">${esc(c.partner_name)}${f.hkind===""?` <span class="tag">${c.kind==="ncc"?"NCC":"KH"}</span>`:""}</td><td>${esc(c.tax_code||"")}</td><td>${esc(c.contract_no||"")}</td><td>${esc(c.contract_type||"")}</td><td>${esc(c.term||"")}</td><td>${fmtD(c.sign_date)}</td><td>${fmtD(e)}${e&&!c.expire_date?' <span class="muted" title="Tự tính từ ngày ký + thời hạn">(tự tính)</span>':""}</td>
+      <td>${esc(c.renew_option||"")}</td><td>${fmtD(c.sent_date)}</td><td>${c.received_date?fmtD(c.received_date):c.sent_date?'<span class="tag warn">Chưa nhận</span>':""}</td><td><span class="tag ${cl}">${st}</span></td><td>${esc(c.company||"")}</td><td style="white-space:normal;min-width:160px">${esc(c.note||"")}</td></tr>`; }).join("") || `<tr><td colspan="14" class="muted">Chưa có hợp đồng nào.${edit?" Bấm \"+ Thêm hợp đồng\" hoặc \"Tải Excel lên\".":""}</td></tr>`}</tbody></table></div>
+  </div>`;
+  const re = () => renderContracts();
+  $("#main").querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { f.atab = b.dataset.atab; renderAcct(); });
+  $("#main").querySelectorAll("[data-hst]").forEach(b => b.onclick = () => { f.hst = f.hst===b.dataset.hst ? "" : b.dataset.hst; re(); });
+  $("#main").querySelectorAll("[data-hrecv]").forEach(b => b.onclick = () => { f.hrecv = f.hrecv==="no" ? "" : "no"; re(); });
+  [["h_kind","hkind"],["h_ent","hent"],["h_st","hst"],["h_type","htype"],["h_recv","hrecv"]].forEach(([id,k]) => { const el=$("#"+id); if (el) el.onchange = () => { f[k]=el.value; re(); }; });
+  const hq=$("#h_q"); hq.oninput=()=>{ clearTimeout(hq._t); hq._t=setTimeout(()=>{ f.hq=hq.value; re(); const n=$("#h_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+  $("#main").querySelectorAll("[data-hid]").forEach(tr => tr.onclick = () => editContract(+tr.dataset.hid));
+  $("#h_add") && ($("#h_add").onclick = () => editContract(null));
+  $("#h_imp") && ($("#h_imp").onclick = importContracts);
+  $("#h_xlsx").onclick = () => downloadXlsx([["Hợp đồng", rows.map((c,i)=>({ "TT":i+1, "Loại":c.kind==="ncc"?"Nhà cung cấp":"Khách hàng", "Tên":c.partner_name, "MST":c.tax_code||"", "Số HĐ":c.contract_no||"", "Loại HĐ":c.contract_type||"", "Thời hạn":c.term||"", "Ngày ký":fmtD(c.sign_date), "Ngày hết hạn":fmtD(hdExpire(c)), "Gia hạn - Lựa chọn":c.renew_option||"", "Ngày gửi HĐ":fmtD(c.sent_date), "Ngày nhận HĐ":fmtD(c.received_date), "Trạng thái":hdStatus(c)[0], "Công ty":c.company||"", "Ghi chú":c.note||"" }))]], `hop-dong-${today()}.xlsx`);
+}
+function editContract(id){
+  const f = S.filters, c = id ? S.contracts.find(x=>x.id===id) : { kind:f.hkind||"kh", company:f.hent||(S.profile?.entity||"") }, dlg = $("#dlg");
+  const names = [...new Set((c.kind==="ncc" ? S.suppliers : S.customers).map(x=>x.name).filter(Boolean))];
+  dlg.style.maxWidth = "760px";
+  dlg.innerHTML = `<form method="dialog" id="hf"><div class="dh"><b>${id?"Sửa hợp đồng":"Thêm hợp đồng"}</b><button class="b" value="c">✕</button></div>
+    <div class="db"><div class="g">
+      <label>Loại *<select name="kind"><option value="kh" ${c.kind==="kh"?"selected":""}>Khách hàng</option><option value="ncc" ${c.kind==="ncc"?"selected":""}>Nhà cung cấp</option></select></label>
+      <label>Công ty bên mình<select name="company"><option value="">(chưa chọn)</option>${ENTITIES.map(e=>`<option ${c.company===e?"selected":""}>${e}</option>`).join("")}</select></label>
+      <label style="grid-column:span 2">Tên ${c.kind==="ncc"?"nhà cung cấp":"khách hàng"} *<input name="partner_name" list="hd_names" value="${esc(c.partner_name||"")}"><datalist id="hd_names">${names.map(n=>`<option value="${esc(n)}">`).join("")}</datalist></label>
+      <label>MST<input name="tax_code" value="${esc(c.tax_code||"")}"></label>
+      <label>Số HĐ<input name="contract_no" value="${esc(c.contract_no||"")}"></label>
+      <label>Loại HĐ<input name="contract_type" list="hd_types" value="${esc(c.contract_type||"")}"><datalist id="hd_types">${HD_TYPES.map(n=>`<option value="${n}">`).join("")}</datalist></label>
+      <label>Thời hạn<input name="term" list="hd_terms" value="${esc(c.term||"")}" placeholder="vô thời hạn / 1 năm…"><datalist id="hd_terms">${HD_TERMS.map(n=>`<option value="${n}">`).join("")}</datalist></label>
+      <label>Ngày ký<input type="date" name="sign_date" value="${c.sign_date||""}"></label>
+      <label>Ngày hết hạn<input type="date" name="expire_date" value="${c.expire_date||""}"></label>
+      <label>Gia hạn - Lựa chọn<input name="renew_option" list="hd_renew" value="${esc(c.renew_option||"")}"><datalist id="hd_renew">${HD_RENEW.map(n=>`<option value="${n}">`).join("")}</datalist></label>
+      <label>Ngày gửi HĐ<input type="date" name="sent_date" value="${c.sent_date||""}"></label>
+      <label>Ngày nhận HĐ<input type="date" name="received_date" value="${c.received_date||""}"></label>
+      <label style="grid-column:span 2">Ghi chú<input name="note" value="${esc(c.note||"")}"></label>
+    </div><p class="muted">Để trống Ngày hết hạn thì app tự tính = ngày ký + thời hạn (vd 1 năm) − 1 ngày. Còn ≤ ${HD_WARN_DAYS} ngày là báo "Sắp hết hạn".</p><div class="err" id="herr"></div></div>
+    <div class="df">${id?`<button type="button" class="b d" id="hdel" style="margin-right:auto">Xóa</button>`:""}<button type="button" class="b p" id="hsave">Lưu</button></div></form>`;
+  dlg.onclose = () => { dlg.style.maxWidth=""; };
+  dlg.showModal(); enhanceAll();
+  $("#hsave").onclick = async () => {
+    const fd = new FormData($("#hf")), o = {};
+    ["kind","company","partner_name","tax_code","contract_no","contract_type","term","sign_date","expire_date","renew_option","sent_date","received_date","note"].forEach(k => o[k] = (fd.get(k)||"").trim() || null);
+    if (!o.partner_name) { $("#herr").textContent = "Cần nhập tên đối tác."; return; }
+    o.updated_at = new Date().toISOString();
+    const { data, error } = id ? await sb.from("contracts").update(o).eq("id",id).select().single() : await sb.from("contracts").insert(o).select().single();
+    if (error) { $("#herr").textContent = error.message; return; }
+    S.contracts = id ? S.contracts.map(x=>x.id===id?data:x) : S.contracts.concat(data);
+    dlg.close(); renderContracts(); toast("Đã lưu hợp đồng");
+  };
+  if ($("#hdel")) $("#hdel").onclick = async () => { if (!confirm("Xóa hợp đồng này?")) return; const { error } = await sb.from("contracts").delete().eq("id",id); if (error) { $("#herr").textContent = error.message; return; } S.contracts = S.contracts.filter(x=>x.id!==id); dlg.close(); renderContracts(); };
+}
+// Nhập từ file Excel theo mẫu: mỗi sheet 1 loại (tên sheet có "cung cấp" = NCC, còn lại = khách); dòng dữ liệu bắt đầu sau dòng đánh số cột 1..11
+function importContracts(){
+  const dlg = $("#dlg"); dlg.style.maxWidth = "640px";
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Tải bảng quản lý hợp đồng lên</b><button class="b" value="c">✕</button></div>
+    <div class="db"><p class="muted">File theo mẫu "BẢNG QUẢN LÝ HỢP ĐỒNG": cột TT, Tên, MST, Loại HĐ, Thời hạn, Ngày ký, Ngày hết hạn, Gia hạn (Lựa chọn, Ngày gửi HĐ, Ngày nhận HĐ), Ghi chú. Hợp đồng trùng (cùng tên, MST, loại HĐ, ngày ký) sẽ bỏ qua.</p>
+    <div class="g"><label>File Excel<input type="file" id="hi_file" accept=".xlsx,.xls"></label><label>Hợp đồng của công ty<select id="hi_ent"><option value="">(chưa chọn)</option>${ENTITIES.map(e=>`<option ${S.profile?.entity===e?"selected":""}>${e}</option>`).join("")}</select></label></div>
+    <div id="hi_sheets" style="margin-top:8px"></div><div class="err" id="hi_err"></div></div>
+    <div class="df"><button type="button" class="b p" id="hi_ok" disabled>Nhập</button></div></form>`;
+  dlg.onclose = () => { dlg.style.maxWidth=""; }; dlg.showModal();
+  let parsed = [];
+  const toIso = v => { if (v instanceof Date && !isNaN(v)) return new Date(v - v.getTimezoneOffset()*60000).toISOString().slice(0,10); if (typeof v==="number") { const d = XLSX.SSF.parse_date_code(v); return d ? `${d.y}-${String(d.m).padStart(2,"0")}-${String(d.d).padStart(2,"0")}` : null; } const s = String(v||"").trim(); if (!s) return null; if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10); return dmyToIso(s) || null; };
+  const clean = v => { const s = String(v??"").replace(/\s+/g," ").trim(); return s || null; };
+  $("#hi_file").onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    let wb; try { wb = XLSX.read(await file.arrayBuffer(), { type:"array", cellDates:true }); } catch(err) { $("#hi_err").textContent = "Không đọc được file: "+err.message; return; }
+    parsed = wb.SheetNames.map(name => {
+      const a = XLSX.utils.sheet_to_json(wb.Sheets[name], { header:1, raw:true, defval:null });
+      const hdr = a.findIndex(r => r.some(x => /^TÊN\s+(KHÁCH|NHÀ)/i.test(String(x||"").trim())));
+      if (hdr < 0) return null;
+      let start = hdr + 1; while (start < a.length && !(a[start][1] && isNaN(Number(String(a[start][1]).replace(/^=.*$/,"x"))) && !/^=/.test(String(a[start][1])))) start++;
+      const kind = /cung\s*cấp/i.test(name) || /NHÀ CUNG CẤP/i.test(String(a[hdr][1]||"")) ? "ncc" : "kh";
+      const rows = a.slice(start).filter(r => clean(r[1]) && !/^=/.test(String(r[1]))).map(r => ({ kind, partner_name:clean(r[1]), tax_code:clean(r[2]), contract_type:clean(r[3]), term:clean(r[4]), sign_date:toIso(r[5]), expire_date:toIso(r[6]), renew_option:clean(r[7]), sent_date:toIso(r[8]), received_date:toIso(r[9]), note:clean(r[10]) }));
+      return { name, kind, rows, on: !/bản sao/i.test(name) };
+    }).filter(Boolean);
+    $("#hi_sheets").innerHTML = parsed.length ? `<b>Các trang tìm thấy</b>${parsed.map((p,i)=>`<label style="flex-direction:row;align-items:center;gap:6px;margin-top:4px"><input type="checkbox" data-hs="${i}" ${p.on?"checked":""}> ${esc(p.name)} · ${p.kind==="ncc"?"Nhà cung cấp":"Khách hàng"} · ${p.rows.length} dòng</label>`).join("")}<p class="muted">Trang tên "Bản sao…" mặc định không tích, tránh nhập trùng.</p>` : "";
+    $("#hi_sheets").querySelectorAll("[data-hs]").forEach(cb => cb.onchange = () => parsed[+cb.dataset.hs].on = cb.checked);
+    $("#hi_err").textContent = parsed.length ? "" : "Không thấy trang nào có cột TÊN KHÁCH HÀNG / TÊN NHÀ CUNG CẤP.";
+    $("#hi_ok").disabled = !parsed.length;
+  };
+  $("#hi_ok").onclick = async () => {
+    await loadContracts();
+    const ent = $("#hi_ent").value || null;
+    const key = c => [c.kind, (c.partner_name||"").toLowerCase(), c.tax_code||"", (c.contract_type||"").toLowerCase(), c.sign_date||""].join("|");
+    const have = new Set(S.contracts.map(key)); let skip = 0;
+    const rows = parsed.filter(p=>p.on).flatMap(p=>p.rows).map(r => ({ ...r, company:ent, source:"import" })).filter(r => { const k = key(r); if (have.has(k)) { skip++; return false; } have.add(k); return true; });
+    if (!rows.length) { $("#hi_err").textContent = `Không có dòng mới (bỏ ${skip} dòng trùng).`; return; }
+    $("#hi_ok").disabled = true; let done = [];
+    for (let i=0; i<rows.length; i+=200) { const { data, error } = await sb.from("contracts").insert(rows.slice(i,i+200)).select(); if (error) { $("#hi_err").textContent = error.message; $("#hi_ok").disabled = false; return; } done = done.concat(data); }
+    S.contracts = S.contracts.concat(done); dlg.close(); toast(`Đã nhập ${done.length} hợp đồng${skip?`, bỏ ${skip} dòng trùng`:""}`); renderContracts();
+  };
 }
 // Gợi ý số ngày nợ: lần gần nhất kế toán nhập cho khách này, không có thì lấy số trong "Điều khoản TT" của khách
 function lastPayDays(l){
@@ -1682,6 +1825,7 @@ function lastPayDays(l){
 }
 function renderAcct(){
   const f = S.filters; f.atab = f.atab || "cho"; if (f.amonth===undefined) f.amonth = thisMonth(); const myEnt = S.profile?.role==="ketoan" ? (S.profile?.entity||"") : ""; if (myEnt) f.aent = myEnt; else if (f.aent===undefined) f.aent = "";
+  if (f.atab==="hopdong") return renderContracts();
   const base = acctBase();
   let rows, cols, actions = "", extraBar = "";
   const sel = S._asel = S._asel || new Set();
@@ -2392,7 +2536,7 @@ async function renderKho(){
     "Mã Sapo":r.sapo_code||r.suggested_code||"","Giá nhập Sapo":r.sapo_price??sapoSuggest(r),"Đầu vào HĐ":r.input_invoice,"Ghi chú kho":r.kho_note,"Đã nhập Sapo":fmtD(r.sapo_done_date)}))]], `nhap-sapo-${today()}.xlsx`);
 }
 // ===== Sao lưu =====
-const BACKUP_TABLES = [["order_lines","Đơn hàng"],["customers","Khách hàng"],["suppliers","Nhà cung cấp"],["quotes","Báo giá"],["delivery_notes","Biên bản giao hàng"],["profiles","Tài khoản"],["app_settings","Cài đặt"],["sapo_map","Sapo map"]];
+const BACKUP_TABLES = [["order_lines","Đơn hàng"],["customers","Khách hàng"],["suppliers","Nhà cung cấp"],["quotes","Báo giá"],["delivery_notes","Biên bản giao hàng"],["contracts","Hợp đồng"],["profiles","Tài khoản"],["app_settings","Cài đặt"],["sapo_map","Sapo map"]];
 async function backupAll(kind){
   const msg = $("#bk_msg"), btns = [$("#bk_x"), $("#bk_j")]; btns.forEach(b=>b.disabled=true);
   const out = {}, skipped = [];
@@ -2480,7 +2624,7 @@ async function compareRun(){
 
 // ===== Khôi phục =====
 // Thứ tự: khách/NCC trước đơn hàng; báo giá trước đơn (đơn có thể ghi nguồn báo giá); BBGH sau cùng
-const RESTORE_ORDER = [["profiles","Tài khoản (vai trò, tên)",200],["app_settings","Cài đặt",50],["sapo_map","Sapo map",500],["customers","Khách hàng",300],["suppliers","Nhà cung cấp",300],["quotes","Báo giá",15],["order_lines","Đơn hàng",300],["delivery_notes","Biên bản giao hàng",100]];
+const RESTORE_ORDER = [["profiles","Tài khoản (vai trò, tên)",200],["app_settings","Cài đặt",50],["sapo_map","Sapo map",500],["customers","Khách hàng",300],["suppliers","Nhà cung cấp",300],["quotes","Báo giá",15],["order_lines","Đơn hàng",300],["delivery_notes","Biên bản giao hàng",100],["contracts","Hợp đồng",300]];
 let RESTORE = null;
 async function restorePrepare(){
   const out = $("#rs_out"), file = $("#rs_file").files[0];
