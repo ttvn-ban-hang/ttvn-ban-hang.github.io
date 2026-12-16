@@ -771,6 +771,13 @@ function editCustomer(id, onSaved){
     <label>Thanh toán<input name="payment_terms" value="${esc(c.payment_terms||"")}"></label>
     <label>Giao hàng<input name="delivery_method" value="${esc(c.delivery_method||"")}"></label>
     <label style="grid-column:1/-1">Ghi chú<input name="note" value="${esc(c.note||"")}"></label>
+    <div style="grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px"><b>Mẫu in báo giá riêng của khách</b> <span class="muted">(để trống = mẫu chuẩn)</span>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px">
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_zh" ${c.quote_style?.zh?"checked":""}> Song ngữ Việt–Trung</label>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_code_note" ${c.quote_style?.code_note?"checked":""}> Mã hàng khách in ở cột Ghi chú</label>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_disc" ${c.quote_style?.disc?"checked":""}> 2 cột đơn giá trước / sau giảm</label>
+      </div></div>
+    <label style="grid-column:1/-1">Điều khoản mặc định khi báo giá cho khách này (để trống = điều khoản chuẩn của công ty)<textarea name="quote_terms" rows="4">${esc(c.quote_terms||"")}</textarea></label>
   </div><div class="err" id="cerr"></div></div>
   <div class="df"><button type="button" class="b p" id="csave">Lưu</button></div></form>`;
   dlg.showModal();
@@ -778,6 +785,8 @@ function editCustomer(id, onSaved){
     const fd=new FormData($("#cf")), o={};
     ["code","short_code","name","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
     if (o.short_code) o.short_code = o.short_code.toUpperCase();
+    o.quote_terms = (fd.get("quote_terms")||"").trim() || null;
+    o.quote_style = Object.fromEntries(["zh","code_note","disc"].filter(k=>fd.get("qs_"+k)).map(k=>[k,true]));
     o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
     const miss = [["code","Mã KH"],["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!o[k]).map(([,l])=>l);
@@ -1188,7 +1197,8 @@ async function editQuote(id){
     <tr data-i="${i}" class="qdet"><td></td><td colspan="${NUMF.length+5+(showBuy?1:0)}" style="white-space:normal">
       <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
         <textarea data-k="spec" rows="2" style="flex:1;min-width:260px" placeholder="Thông tin sản phẩm (mỗi dòng 1 ý, hiện dưới tên hàng trên báo giá)">${esc(x.spec)}</textarea>
-        <input data-k="code" value="${esc(x.code)}" placeholder="Mã hàng" style="width:110px">
+        <input data-k="code" value="${esc(x.code)}" placeholder="${custOf(q.customer_id)?.quote_style?.code_note?"Mã hàng khách (in ở Ghi chú)":"Mã hàng"}" style="width:${custOf(q.customer_id)?.quote_style?.code_note?190:110}px">
+        ${custOf(q.customer_id)?.quote_style?.disc?`<input data-k="price_before" type="text" inputmode="decimal" data-money value="${fmtMoney(x.price_before)}" placeholder="Đơn giá trước giảm (in)" style="width:160px">`:""}
         <input data-k="delivery" value="${esc(x.delivery||"")}" placeholder="Giao hàng (in), vd 1-3 ngày" style="width:170px">
         <input data-k="note" value="${esc(x.note)}" placeholder="Ghi chú (in)" style="width:150px">
         <input data-k="supplier" value="${esc(x.supplier)}" placeholder="NCC (nội bộ)" style="width:130px">
@@ -1275,6 +1285,8 @@ async function editQuote(id){
       const wasAuto = !$("#qh_no").value || $("#qh_no").value===q._autoNo;
       readHead(); const c = custOf(q.customer_id); if (!c) return;
       if (wasAuto) { q._autoNo = suggestQuoteNo(q); $("#qh_no").value = q._autoNo; }
+      if (c.quote_terms && (!$("#qh_terms").value.trim() || Object.values(COMPANY).some(cc=>cc.terms===$("#qh_terms").value))) { $("#qh_terms").value = c.quote_terms; q.terms = c.quote_terms; }
+      if (c.quote_style?.disc || c.quote_style?.code_note) setTimeout(() => { readHead(); draw(); }, 0);
       $("#qh_to").value = coName(c.name || c.code); $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || ((c.code||"").match(/-\s*((Ms|Mr|Mrs|Chị|Anh)\.?\s*.+)$/i)?.[1] || "");
       const kh = c.pricing_type==="chiet_khau" ? c.pricing_percent : null;
       if (kh!==null && kh!==undefined && confirm(`Khách ${c.code} đang để CK ${kh}%. Điền ${kh}% vào cột % KH cho các dòng chưa có?`)) {
@@ -1515,25 +1527,27 @@ function quoteHtml(q, stamp, missing){
   const sp = S.profiles.find(x=>x.id===q.sale_id) || {}, who = (sp.full_name||"").replace(/\s+/g," ").trim(), tel = (sp.phone||"").trim();
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
   const d = q.quote_date.split("-");
-  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = lines.some(x=>x.code), hasDel = true;
+  const QS = custOf(q.customer_id)?.quote_style || {}, zh = !!QS.zh, disc = !!QS.disc, codeNote = !!QS.code_note;
+  const L = (vi, cn) => zh && cn ? `${vi}/ ${cn}` : vi, LB = (vi, en, cn) => zh ? `${vi}<br>${cn}` : `${vi}<br>(${en})`;
+  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = !codeNote && lines.some(x=>x.code), hasDel = true;
   const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100);
   const isPC = q.company==="TTPC";
-  const nCols = 6 + (hasCode?1:0) + (hasImg?1:0);
+  const nCols = 6 + (hasCode?1:0) + (hasImg?1:0) + (disc?1:0);
   const body = lines.map((x,i)=>`<tr>
       <td class="c">${i+1}</td>
       <td><b>${esc(x.name)}</b>${x.spec?`<div class="spec">${isPC?"":`<div class="st">THÔNG TIN SẢN PHẨM: ${esc(x.name)}</div>`}${esc(x.spec).replace(/\n/g,"<br>")}</div>`:""}</td>
       ${hasImg?`<td class="c">${x.img?`<img src="${x.img}" class="pi">`:""}</td>`:""}
       ${hasCode?`<td class="c">${esc(x.code)}</td>`:""}
-      <td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="r">${num(x.price)}</td><td class="r">${num(Math.round(n0(x.price)*n0(x.qty)))}</td>
+      <td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td>${disc?`<td class="r">${x.price_before?num(x.price_before):""}</td>`:""}<td class="r">${num(x.price)}</td><td class="r">${num(Math.round(n0(x.price)*n0(x.qty)))}</td>
       ${hasDel?`<td class="c">${esc(x.delivery||"")}</td>`:""}
-      <td>${esc(x.note)}</td></tr>`).join("");
-  const span = 5 + (hasCode?1:0) + (hasImg?1:0);
+      <td${codeNote?' class="c"':""}>${codeNote?esc([x.code,x.note].filter(Boolean).join(" · ")):esc(x.note)}</td></tr>`).join("");
+  const span = 5 + (hasCode?1:0) + (hasImg?1:0) + (disc?1:0);
   const tail = (hasDel?1:0)+1;
   const totals = vat ? `
-    <tr><td colspan="${span}" class="b">Tổng tiền hàng chưa bao gồm VAT</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>
-    <tr><td colspan="${span}" class="b">Thuế VAT ${vat}%</td><td class="r b">${num(vatAmt)}</td><td colspan="${tail}"></td></tr>
-    <tr><td colspan="${span}" class="b">Tổng tiền hàng đã bao gồm thuế VAT</td><td class="r b">${num(sub+vatAmt)}</td><td colspan="${tail}"></td></tr>`
-    : `<tr><td colspan="${span}" class="b c">Tổng tiền hàng</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>`;
+    <tr><td colspan="${span}" class="b">${L("Tổng tiền hàng chưa bao gồm VAT","未含增值税合计")}</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>
+    <tr><td colspan="${span}" class="b">${L("Thuế VAT "+vat+"%","增值税")}</td><td class="r b">${num(vatAmt)}</td><td colspan="${tail}"></td></tr>
+    <tr><td colspan="${span}" class="b">${L("Tổng tiền hàng đã bao gồm thuế VAT","含增值税总计")}</td><td class="r b">${num(sub+vatAmt)}</td><td colspan="${tail}"></td></tr>`
+    : `<tr><td colspan="${span}" class="b c">${L("Tổng tiền hàng","合计")}</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>`;
   const head = isPC
     ? `<table class="hd box"><tr><td style="width:24%;border-right:1px solid #000" class="c"><img src="${base+C.logo}" class="logo"></td><td><div class="cn">${C.name}</div>${C.info.map(t=>`<div>${t}</div>`).join("")}</td></tr></table>`
     : `<table class="hd"><tr><td style="width:24%"><img src="${base+C.logo}" class="logo"></td><td class="c"><div class="cn" style="font-size:17px">${C.name}</div>${C.info.map(t=>`<div class="b">${t}</div>`).join("")}</td></tr></table><hr>`;
@@ -1568,17 +1582,17 @@ function quoteHtml(q, stamp, missing){
     @media print{.tools{display:none}}
   </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu + chữ ký giám đốc</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
     <div class="${isPC?"frame":""}">${head}<div class="${isPC?"fin":""}"><div class="hdw">
-    <h1>BÁO GIÁ</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
-    <table class="info"><tr><td class="il">Kính gửi</td><td class="ic">:</td><td class="iv b">${esc(coName(q.to_name))}</td><td class="ig"></td><td class="il">Phụ trách BG</td><td class="ic">:</td><td class="iv b iw">${esc(who)}</td></tr>
-    <tr><td class="il">${isPC?"Địa chỉ":"Đ/C"}</td><td class="ic">:</td><td class="iv">${esc(q.to_address||"")}</td><td class="ig"></td><td class="il">SĐT</td><td class="ic">:</td><td class="iv iw">${esc(tel)}</td></tr>
-    <tr><td class="il">Đại diện</td><td class="ic">:</td><td class="iv">${esc(q.to_contact||"")}</td><td class="ig"></td><td class="il">Ngày BG</td><td class="ic">:</td><td class="iv iw">${d[2]}/${d[1]}/${d[0]}</td></tr></table>
-    <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div></div>
-    <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasImg?"<th>Hình ảnh<br>(Picture)</th>":""}${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
+    <h1>BÁO GIÁ${zh?" / 报价单":""}</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
+    <table class="info"><tr><td class="il">${zh?L("Công ty","公司名称"):"Kính gửi"}</td><td class="ic">:</td><td class="iv b">${esc(coName(q.to_name))}</td><td class="ig"></td><td class="il">${L("Phụ trách BG","负责人")}</td><td class="ic">:</td><td class="iv b iw">${esc(who)}</td></tr>
+    <tr><td class="il">${zh?L("Địa chỉ","地址"):isPC?"Địa chỉ":"Đ/C"}</td><td class="ic">:</td><td class="iv">${esc(q.to_address||"")}</td><td class="ig"></td><td class="il">${L("SĐT","电话")}</td><td class="ic">:</td><td class="iv iw">${esc(tel)}</td></tr>
+    <tr><td class="il">${zh?L("Người nhận BG","客户收报价"):"Đại diện"}</td><td class="ic">:</td><td class="iv">${esc(q.to_contact||"")}</td><td class="ig"></td><td class="il">${L("Ngày BG","报价日期")}</td><td class="ic">:</td><td class="iv iw">${d[2]}/${d[1]}/${d[0]}</td></tr></table>
+    <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :${zh?"<br>首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！":""}</div></div>
+    <table class="items"><thead><tr><th>${zh?"STT":"No"}</th><th>${LB("Tên sản phẩm","Part Name","产品名称")}</th>${hasImg?`<th>${LB("Hình ảnh","Picture","图像")}</th>`:""}${hasCode?`<th>${LB("Mã hàng","Code","物料编码")}</th>`:""}<th>${LB("Đơn vị","Unit","单位")}</th><th>${LB("Số lượng","Qty","数量")}</th>${disc?`<th>Đơn giá<br>trước giảm<br>(VND)</th><th>Đơn giá<br>sau giảm<br>(VND)</th>`:`<th>${zh?"Đơn giá<br>单价（越南盾）":"Đơn giá<br>(Unit price)<br>(VND)"}</th>`}<th>${zh?"Thành tiền<br>总共":"Thành tiền<br>(Total)<br>(VND)"}</th>${hasDel?`<th>${LB("Giao hàng","Delivery","交货期")}</th>`:""}<th>${LB(codeNote?"Ghi chú":"Ghi chú","Remarks","笔记")}</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
-    ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
+    ${q.terms?`<div class="terms"><b>${L("Điều khoản","条款")}</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
-      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:auto;padding:8px 6px">Xác nhận đơn đặt hàng</td><td style="height:auto;padding:8px 6px">Duyệt báo giá<div style="font-weight:normal;font-style:italic">(Ký và đóng dấu)</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:36mm"></div>`}</td></tr></table>`
-      : `<table class="sign2"><tr><td><div class="b">XÁC NHẬN ĐƠN ĐẶT HÀNG</div></td><td><div class="b">DUYỆT BÁO GIÁ</div><div style="font-style:italic">(Ký và đóng dấu)</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`}
+      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:auto;padding:8px 6px">${L("Xác nhận đơn đặt hàng","订单确认")}</td><td style="height:auto;padding:8px 6px">${L("Duyệt báo giá","报价审批")}<div style="font-weight:normal;font-style:italic">(${L("Ký và đóng dấu","签字盖章")})</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:36mm"></div>`}</td></tr></table>`
+      : `<table class="sign2"><tr><td><div class="b">${L("XÁC NHẬN ĐƠN ĐẶT HÀNG","订单确认")}</div></td><td><div class="b">${L("DUYỆT BÁO GIÁ","报价审批")}</div><div style="font-style:italic">(${L("Ký và đóng dấu","签字盖章")})</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`}
   </div></div></div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
