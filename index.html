@@ -86,7 +86,7 @@ const phoneErr = v => { if (!v) return ""; for (let p of String(v).split(/[\/,;]
 const custPay = l => l.customer_status==="Hủy PO" ? "Hủy PO" : l.paid ? "Đã thanh toán" : "Chưa thanh toán";
 const suppPay = l => (l.supplier_paid_date || l.supplier_status==="Đã thanh toán") ? "Đã thanh toán" : "Chưa thanh toán";
 const ENTITIES = ["TTPC","TT vina"];
-const PRICING = {khong:"Không có gì", chiet_khau:"Chiết khấu %", gui_gia:"Gửi giá", nhan_gia:"Tỉ lệ nhân giá"};
+const PRICING = {khong:"Không có gì", chiet_khau:"CK %", gui_gia:"GG", nhan_gia:"Tỉ lệ nhân giá"};
 const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", giamdoc:"Giám đốc (xem mọi sale + kế toán)", truongphong:"Trưởng phòng KD (xem mọi sale)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
 
 const S = { me:null, profile:null, tab:"orders", customers:[], lines:[], profiles:[], selected:new Set(), filters:{}, fromYear:new Date().getFullYear()-1 };
@@ -451,7 +451,7 @@ function dnHtml(n){
 
 // ===== Khung =====
 function render(){
-  let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["giao","Giao hàng"],["customers","Khách hàng"],["ncc","Nhà cung cấp"],["revenue","Doanh thu"],["ck","Tính % / gửi giá"]];
+  let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["giao","Giao hàng"],["customers","Khách hàng"],["ncc","Nhà cung cấp"],["revenue","Doanh thu"],["ck","Tính % / GG"]];
   // Thứ tự: tab chung -> Kế toán -> Kho/Sapo -> các tab chỉ admin/sếp/GĐ ở cuối
   if (["admin","giamdoc"].includes(S.profile.role)) tabs.push(["acct","Kế toán"]);
   if (seeBuy()) tabs.push(["kho","Kho / Sapo"],["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"]);
@@ -592,7 +592,7 @@ const LINE_FIELDS = [
   ["Khách hàng thanh toán", [["_custpay","Tình trạng TT khách","calc"],["payment_method","Hình thức thanh toán *","sel:"+PAY_METHODS.join("|")],["paid_date","Ngày khách TT (kế toán)","date"],["customer_status","Khách hủy đơn?","cancel"]]],
   ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["invoice_mode","Hình thức","invmode"],["invoice_entity","Bên xuất *","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
   ["Nhà cung cấp", [["supplier_name","Tên NCC *","ncc"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_payment_method","Hình thức TT *","sel:"+PAY_METHODS.join("|")],["_supppay","Tình trạng TT NCC","calc"],["supplier_paid_date","Ngày TT NCC (kế toán)","date"],["input_invoice","Đầu vào hóa đơn *","sel:Có|TTPC-GC|TTPC-C|Không"],["import_entity","Nhập chính ngạch cho (công ty chi trả; trống = hàng thường KCN)","sel:"+ENTITIES.join("|")]]],
-  ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_entrust","Phí ủy thác","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","Gửi giá","num"]]],
+  ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_entrust","Phí ủy thác","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","GG","num"]]],
 ];
 function editLine(id, after){
   const done = () => (after || renderOrders)();
@@ -717,7 +717,7 @@ function lineToRow(l){
     "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":custPay(l), "Hình thức TT":l.payment_method, "Số PO":l.po_number,
     "Hình thức HĐ":invMode(l)||(l.no_invoice?"Không lấy HĐ":""), "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
     "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "Phí ủy thác":l.cost_entrust, "Nhập chính ngạch cho":l.import_entity||"", "CP đầu vào":l.cost_input,
-    "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "Gửi giá":l.send_price, "Lãi gộp":grossProfit(l), "LN %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
+    "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "GG":l.send_price, "Lãi gộp":grossProfit(l), "LN %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
   };
 }
 function downloadXlsx(sheets, filename){
@@ -758,7 +758,7 @@ function editCustomer(id, onSaved){
     <label>Người phụ trách *<input name="contact" value="${esc(c.contact||"")}"></label>
     <label>SĐT *<input name="phone" value="${esc(c.phone||"")}" placeholder="Di động 10 số, máy bàn 11 số"></label>
     <label>Cách tính báo giá<select name="pricing_type">${Object.entries(PRICING).map(([k,v])=>`<option value="${k}" ${c.pricing_type===k?"selected":""}>${v}</option>`).join("")}</select></label>
-    <label>% chiết khấu / tỉ lệ nhân<input name="pricing_percent" type="number" step="any" value="${c.pricing_percent??""}"></label>
+    <label>% CK / tỉ lệ nhân<input name="pricing_percent" type="number" step="any" value="${c.pricing_percent??""}"></label>
     <label>Thanh toán<input name="payment_terms" value="${esc(c.payment_terms||"")}"></label>
     <label>Giao hàng<input name="delivery_method" value="${esc(c.delivery_method||"")}"></label>
     <label style="grid-column:1/-1">Ghi chú<input name="note" value="${esc(c.note||"")}"></label>
@@ -1168,7 +1168,7 @@ async function editQuote(id){
   const dlg=$("#dlg");
   dlg.style.maxWidth="min(1500px,98vw)";
   dlg.onclose = () => { dlg.style.maxWidth=""; };
-  const NUMF = [["qty","SL"],["buy","Giá mua"],["ship_cn","Vc China"],["ship_vn","Vc VN"],["customs","Hải quan"],["tax_rate","Thuế<br>NK %"],["cp_in","CP đầu vào"],["inv_fee","Phí dòng<br>HĐ"],["nb_rate","%<br>nội bộ"],["kh_rate","%<br>KH"],["send","Gửi giá"],["ln_target","LN muốn<br>%"],["price","Giá báo"]];
+  const NUMF = [["qty","SL"],["buy","Giá mua"],["ship_cn","Vc China"],["ship_vn","Vc VN"],["customs","Hải quan"],["tax_rate","Thuế<br>NK %"],["cp_in","CP đầu vào"],["inv_fee","Phí dòng<br>HĐ"],["nb_rate","%<br>nội bộ"],["kh_rate","%<br>KH"],["send","GG"],["ln_target","LN muốn<br>%"],["price","Giá báo"]];
   const lineRow = (x,i) => `<tr data-i="${i}">
       <td>${i+1}</td>
       <td><input data-k="name" value="${esc(x.name)}" style="width:190px" placeholder="Tên sản phẩm"></td>
@@ -1268,7 +1268,7 @@ async function editQuote(id){
       if (wasAuto) { q._autoNo = suggestQuoteNo(q); $("#qh_no").value = q._autoNo; }
       $("#qh_to").value = coName(c.name || c.code); $("#qh_addr").value = c.address || ""; $("#qh_contact").value = c.contact || ((c.code||"").match(/-\s*((Ms|Mr|Mrs|Chị|Anh)\.?\s*.+)$/i)?.[1] || "");
       const kh = c.pricing_type==="chiet_khau" ? c.pricing_percent : null;
-      if (kh!==null && kh!==undefined && confirm(`Khách ${c.code} đang để chiết khấu ${kh}%. Điền ${kh}% vào cột % KH cho các dòng chưa có?`)) {
+      if (kh!==null && kh!==undefined && confirm(`Khách ${c.code} đang để CK ${kh}%. Điền ${kh}% vào cột % KH cho các dòng chưa có?`)) {
         q._kh = kh; q.lines.forEach((x,i)=>{ if (x.kh_rate===null||x.kh_rate===""||x.kh_rate===undefined) { x.kh_rate=kh; if (qLnEff(x)!==null && n0(x.buy)) x.price=qPriceFromLn(x); } });
         readHead(); draw();
       }
@@ -1462,7 +1462,7 @@ function convertQuote(id){
       supplier_name:x.supplier||null, note:[x.note, x.delivery?"Giao: "+x.delivery:"", "Từ BG "+q.quote_no].filter(Boolean).join(" · "),
       invoice_entity:q.company, goods_status:"Đang chờ hàng về", source:"quote:"+q.id }));
     orderFillDialog({ title:`Chuyển báo giá ${esc(q.quote_no)} thành đơn hàng`, rows, pick:true,
-      info:`Báo giá có <b>${rows.length}</b> mã cho khách <b>${esc(custOf(q.customer_id)?.code||"")}</b>. Khách chỉ chốt một phần thì <b>bỏ tích</b> ở cột Khách chốt các mã không chốt; khách đổi số lượng thì sửa ô SL. Chi phí, % nội bộ, % KH, gửi giá lấy theo báo giá, tính theo SL chốt.`,
+      info:`Báo giá có <b>${rows.length}</b> mã cho khách <b>${esc(custOf(q.customer_id)?.code||"")}</b>. Khách chỉ chốt một phần thì <b>bỏ tích</b> ở cột Khách chốt các mã không chốt; khách đổi số lượng thì sửa ô SL. Chi phí, % nội bộ, % KH, GG lấy theo báo giá, tính theo SL chốt.`,
       top:`<div class="g"><label>Ngày nhận đơn *<input type="date" id="cv_date" value="${today()}"></label><label>Số PO (nếu có)<input id="cv_po"></label></div>`,
       onCreate: async out => {
         const po = $("#cv_po").value.trim()||null, od = $("#cv_date").value||today();
@@ -1867,7 +1867,7 @@ function renderRevenue(){
   <tfoot><tr><td>Tổng</td>${sales.map(s=>`<td class="n">${num(inMonth.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`).join("")}${sales.length>1?`<td class="n">${num(monthSum)}</td>`:""}</tr></tfoot></table></div></div>
 
   <div class="card"><h3 style="margin-top:0">Doanh số năm ${f.ryear} <span class="muted" style="font-weight:400;font-size:13px">(hàng đã xuất HĐ theo tháng xuất; hàng khách không lấy HĐ tính khi đã thanh toán, theo tháng thanh toán)</span></h3>
-  ${seeBuy()?`<p class="muted" style="margin:0 0 6px"><b>DOANH SỐ SALE</b> (dùng tính hoa hồng) = thành tiền − % khách − gửi giá (giống cột "DS sau khi trừ %khách" ở file cũ). Dòng đã trả CK thì trừ đúng số CK đã trả; dòng chưa nhập % khách/gửi giá thì trừ theo % chiết khấu của khách (nếu có). <i>Dòng này chỉ admin, sếp, giám đốc thấy.</i></p>`:""}
+  ${seeBuy()?`<p class="muted" style="margin:0 0 6px"><b>DOANH SỐ SALE</b> (dùng tính hoa hồng) = thành tiền − % khách − GG (giống cột "DS sau khi trừ %khách" ở file cũ). Dòng đã trả CK thì trừ đúng số CK đã trả; dòng chưa nhập % khách/GG thì trừ theo % CK của khách (nếu có). <i>Dòng này chỉ admin, sếp, giám đốc thấy.</i></p>`:""}
   <div class="tw"><table><thead><tr><th>Tháng</th>${sales.map(s=>`${R?`<th class="n">${esc(s.full_name)}</th>`:""}<th class="n">${esc(s.full_name)}<br>DOANH SỐ SALE</th>`).join("")}${R?`<th class="n">TTPC</th><th class="n">TT vina</th><th class="n">Không HĐ</th><th class="n">Tổng</th>`:""}${R||sales.length>1?`<th class="n">${R?"":"Tổng "}DOANH SỐ SALE</th>`:""}</tr></thead>
   <tbody>${months.map(m=>`<tr><td>T${m.slice(5)}</td>${sales.map(s=>`${R?`<td class="n">${num(monthTotal(m,s.id))}</td>`:""}<td class="n">${num(Math.round(monthNet(m,s.id)))}</td>`).join("")}${R?`<td class="n">${num(monthTotal(m,null,"TTPC"))}</td><td class="n">${num(monthTotal(m,null,"TT vina"))}</td><td class="n">${num(monthTotal(m,null,"noinv"))}</td><td class="n"><b>${num(monthTotal(m))}</b></td>`:""}${R||sales.length>1?`<td class="n"><b>${num(Math.round(monthNet(m)))}</b></td>`:""}</tr>`).join("")}</tbody>
   <tfoot><tr><td>Cả năm</td>${sales.map(s=>`${R?`<td class="n">${num(inv.filter(l=>l.sale_id===s.id).reduce((a,l)=>a+n0(l.amount),0))}</td>`:""}<td class="n">${num(Math.round(yearNet(s.id)))}</td>`).join("")}${R?`<td class="n">${num(inv.filter(l=>dsKind(l)==="TTPC").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>dsKind(l)==="TT vina").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.filter(l=>dsKind(l)==="noinv").reduce((a,l)=>a+n0(l.amount),0))}</td><td class="n">${num(inv.reduce((a,l)=>a+n0(l.amount),0))}</td>`:""}${R||sales.length>1?`<td class="n">${num(Math.round(yearNet()))}</td>`:""}</tr></tfoot></table></div></div>
@@ -2118,7 +2118,7 @@ function drawGroupedBars(el, labels, groups, mat){
   });
 }
 
-// ===== Tính % / gửi giá =====
+// ===== Tính % / GG =====
 function ckSuggest(l){
   if (n0(l.pct_customer) || n0(l.send_price)) return n0(l.pct_customer) + n0(l.send_price);
   const c = custOf(l.customer_id);
@@ -2141,7 +2141,7 @@ function renderCK(){
   $("#main").innerHTML = `
   <div class="card">
     ${noDate?`<p class="tag warn" style="display:block;padding:6px 10px;border-radius:8px">${noDate} dòng ghi "đã thanh toán" từ dữ liệu cũ nhưng chưa có ngày khách thanh toán nên chưa hiện ở đây. Kế toán nhập ngày thanh toán thì dòng sẽ hiện.</p>`:""}
-    <p class="muted" style="margin-top:0">Chỉ tính trên hàng <b>khách đã thanh toán</b> (đã có ngày thanh toán do kế toán nhập) và chưa trả chiết khấu. Gợi ý = % khách + gửi giá đã nhập ở dòng hàng, nếu trống thì lấy % chiết khấu của khách × thành tiền. Sửa được từng dòng trước khi chốt.</p>
+    <p class="muted" style="margin-top:0">Chỉ tính trên hàng <b>khách đã thanh toán</b> (đã có ngày thanh toán do kế toán nhập) và chưa trả CK. Gợi ý = % khách + GG đã nhập ở dòng hàng, nếu trống thì lấy % CK của khách × thành tiền. Sửa được từng dòng trước khi chốt.</p>
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="k_sale">${saleOptions(f.ksale)}</select></label>`:""}
       <label>Khách<select id="k_cust" data-search>${custOptions(f.kcust, saleId)}</select></label>
