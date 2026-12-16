@@ -1220,7 +1220,7 @@ async function editQuote(id){
         <label>Ngày báo giá<input type="date" id="qh_date" value="${q.quote_date}"></label>
         <label>Số báo giá<span style="display:flex;gap:4px"><input id="qh_no" value="${esc(q.quote_no||"")}" style="flex:1"><button type="button" class="b" id="qh_auto" title="Tự đặt số">Tự đặt</button></span></label>
         <label>Trạng thái<select id="qh_status">${Object.entries(Q_STATUS).map(([k,v])=>`<option value="${k}" ${q.status===k?"selected":""}>${v}</option>`).join("")}</select></label>
-        <label>VAT % trên báo giá (0 = không ghi VAT)<input id="qh_vat" type="number" step="any" min="0" list="vat_list" value="${n0(q.vat_rate)}"><datalist id="vat_list"><option value="0"><option value="5"><option value="8"><option value="10"></datalist></label>
+        <label>VAT trên báo giá<select id="qh_vat">${(v => [["0","Không ghi VAT (giá chưa VAT)"],["z","0% (hàng XK, DNCX – có tờ khai HQ)"],["5","5%"],["8","8%"],["10","10%"]].concat(["0","z","5","8","10"].includes(v)?[]:[[v,v+"%"]]).map(([k,t])=>`<option value="${k}" ${k===v?"selected":""}>${t}</option>`).join(""))(q.vat_zero&&!n0(q.vat_rate)?"z":String(n0(q.vat_rate)))}</select></label>
         <label style="grid-column:span 2">Kính gửi<input id="qh_to" value="${esc(q.to_name||"")}"></label>
         <label style="grid-column:span 2">Địa chỉ<input id="qh_addr" value="${esc(q.to_address||"")}"></label>
         <label>Đại diện<input id="qh_contact" value="${esc(q.to_contact||"")}"></label>
@@ -1269,11 +1269,11 @@ async function editQuote(id){
     $("#qln").innerHTML = sub ? lnT(prof/sub,LN_MIN_SELL) : "";
     if (showBuy) $("#qlnb").innerHTML = buy ? lnT(prof/buy,LN_MIN_BUY) : "";
     const vat = n0($("#qh_vat")?.value ?? q.vat_rate);
-    $("#qsum").innerHTML = `Lãi gộp dự kiến: <b>${num(Math.round(prof))}</b>${vat?` · VAT ${vat}%: <b>${num(Math.round(sub*vat/100))}</b> · Tổng có VAT: <b>${num(Math.round(sub*(1+vat/100)))}</b>`:""}`;
+    $("#qsum").innerHTML = `Lãi gộp dự kiến: <b>${num(Math.round(prof))}</b>${vat?` · VAT ${vat}%: <b>${num(Math.round(sub*vat/100))}</b> · Tổng có VAT: <b>${num(Math.round(sub*(1+vat/100)))}</b>`:$("#qh_vat")?.value==="z"?" · VAT 0% (hàng XK/DNCX): <b>0</b>":""}`;
   };
   const readHead = () => {
     q.company=$("#qh_company").value; q.customer_id=$("#qh_cust").value?Number($("#qh_cust").value):null; q.quote_date=$("#qh_date").value||today();
-    q.quote_no=$("#qh_no").value.trim()||null; q.status=$("#qh_status").value; q.vat_rate=n0($("#qh_vat").value);
+    q.quote_no=$("#qh_no").value.trim()||null; q.status=$("#qh_status").value; q.vat_zero=$("#qh_vat").value==="z"; q.vat_rate=q.vat_zero?0:n0($("#qh_vat").value);
     q.to_name=$("#qh_to").value.trim()||null; q.to_address=$("#qh_addr").value.trim()||null; q.to_contact=$("#qh_contact").value.trim()||null;
     q.terms=$("#qh_terms").value; q.with_stamp=$("#qh_stamp").checked; q.note=$("#qh_note").value.trim()||null;
   };
@@ -1358,7 +1358,7 @@ async function editQuote(id){
       Object.assign(q, data); const b = S._quotes.find(x=>x.id===q.id); if (b) Object.assign(b, { status:data.status, locked:data.locked });
       toast("Đã lưu trạng thái"); if (!stay) { dlg.close(); renderQuotes(); } return true;
     }
-    const o = { customer_id:q.customer_id, company:q.company, quote_no:q.quote_no, quote_date:q.quote_date, status:q.status, vat_rate:q.vat_rate,
+    const o = { customer_id:q.customer_id, company:q.company, quote_no:q.quote_no, quote_date:q.quote_date, status:q.status, vat_rate:q.vat_rate, vat_zero:!!q.vat_zero,
       to_name:q.to_name, to_address:q.to_address, to_contact:q.to_contact, terms:q.terms, note:q.note, lines:q.lines, with_stamp:!!q.with_stamp, total:Math.round(qSubtotal(q)) };
     if (!q.id) o.sale_id = isAdmin() ? (custOf(q.customer_id)?.sale_id || S.me.id) : S.me.id;
     const { data, error } = q.id ? await sb.from("quotes").update(o).eq("id",q.id).select().single() : await sb.from("quotes").insert(o).select().single();
@@ -1482,7 +1482,7 @@ function convertQuote(id){
     const rows = lines.map(x => ({
       sale_id:q.sale_id, customer_id:q.customer_id, item_name:x.name.trim(), item_code:x.code||null, invoice_name:x.name.trim(), unit:x.unit||null, qty:n0(x.qty), price:n0(x.price),
       _buy:n0(x.buy)||null, _src: (isLinhKien(x.supplier) || n0(x.ship_cn)) ? "China" : "", _fin: fin(x),
-      supplier_name:x.supplier||null, note:[x.note, x.delivery?"Giao: "+x.delivery:"", "Từ BG "+q.quote_no].filter(Boolean).join(" · "),
+      supplier_name:x.supplier||null, note:[x.note, x.delivery?"Giao: "+x.delivery:"", "Từ BG "+q.quote_no, q.vat_zero&&!n0(q.vat_rate)?"VAT 0%":""].filter(Boolean).join(" · "),
       invoice_entity:q.company, goods_status:"Đang chờ hàng về", source:"quote:"+q.id }));
     orderFillDialog({ title:`Chuyển báo giá ${esc(q.quote_no)} thành đơn hàng`, rows, pick:true,
       info:`Báo giá có <b>${rows.length}</b> mã cho khách <b>${esc(custOf(q.customer_id)?.code||"")}</b>. Khách chỉ chốt một phần thì <b>bỏ tích</b> ở cột Khách chốt các mã không chốt; khách đổi số lượng thì sửa ô SL. Chi phí, % nội bộ, % KH, GG lấy theo báo giá, tính theo SL chốt.`,
@@ -1549,7 +1549,7 @@ function quoteHtml(q, stamp, missing){
   const T = cn => lang==="zh" || !QL[lang] ? cn : (QL[lang][cn] || cn);
   const L = (vi, cn) => zh && cn ? `${vi}/ ${T(cn)}` : vi, LB = (vi, en, cn) => zh ? `${vi}<br>${T(cn)}` : `${vi}<br>(${en})`;
   const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = !codeNote && lines.some(x=>x.code), hasDel = true;
-  const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100);
+  const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100), vz = !!q.vat_zero && !vat;
   const isPC = q.company==="TTPC";
   const nCols = 6 + (hasCode?1:0) + (hasImg?1:0) + (disc?1:0);
   const body = lines.map((x,i)=>`<tr>
@@ -1562,7 +1562,7 @@ function quoteHtml(q, stamp, missing){
       <td${codeNote?' class="c"':""}>${codeNote?esc([x.code,x.note].filter(Boolean).join(" · ")):esc(x.note)}</td></tr>`).join("");
   const span = 5 + (hasCode?1:0) + (hasImg?1:0) + (disc?1:0);
   const tail = (hasDel?1:0)+1;
-  const totals = vat ? `
+  const totals = (vat||vz) ? `
     <tr><td colspan="${span}" class="b">${L("Tổng tiền hàng chưa bao gồm VAT","未含增值税合计")}</td><td class="r b">${num(sub)}</td><td colspan="${tail}"></td></tr>
     <tr><td colspan="${span}" class="b">${L("Thuế VAT "+vat+"%","增值税")}</td><td class="r b">${num(vatAmt)}</td><td colspan="${tail}"></td></tr>
     <tr><td colspan="${span}" class="b">${L("Tổng tiền hàng đã bao gồm thuế VAT","含增值税总计")}</td><td class="r b">${num(sub+vatAmt)}</td><td colspan="${tail}"></td></tr>`
@@ -1607,7 +1607,7 @@ function quoteHtml(q, stamp, missing){
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :${zh?"<br>"+T("首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！"):""}</div></div>
     <table class="items" style="table-layout:fixed"><colgroup><col style="width:6%"><col>${hasImg?'<col style="width:13%">':""}${hasCode?'<col style="width:10%">':""}<col style="width:7%"><col style="width:8%">${disc?'<col style="width:11%">':""}<col style="width:11%"><col style="width:12%">${hasDel?'<col style="width:10%">':""}<col style="width:${codeNote?12:10}%"></colgroup><thead><tr><th>${zh?"STT":"No"}</th><th>${LB("Tên sản phẩm","Part Name","产品名称")}</th>${hasImg?`<th>${LB("Hình ảnh","Picture","图像")}</th>`:""}${hasCode?`<th>${LB("Mã hàng","Code","物料编码")}</th>`:""}<th>${LB("Đơn vị","Unit","单位")}</th><th>${LB("Số lượng","Qty","数量")}</th>${disc?`<th>Đơn giá<br>trước giảm<br>(VND)</th><th>Đơn giá<br>sau giảm<br>(VND)</th>`:`<th>${zh?"Đơn giá<br>"+T("单价（越南盾）"):"Đơn giá<br>(Unit price)<br>(VND)"}</th>`}<th>${zh?"Thành tiền<br>"+T("总共"):"Thành tiền<br>(Total)<br>(VND)"}</th>${hasDel?`<th>${LB("Giao hàng","Delivery","交货期")}</th>`:""}<th>${LB(codeNote?"Ghi chú":"Ghi chú","Remarks","笔记")}</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
-    ${q.terms?`<div class="terms"><b>${L("Điều khoản","条款")}</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
+    ${q.terms?`<div class="terms"><b>${L("Điều khoản","条款")}</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vz ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, "áp dụng thuế suất GTGT 0% (hàng hóa xuất khẩu / bán vào khu phi thuế quan, có tờ khai hải quan)") : vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
       ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:auto;padding:8px 6px">${L("Xác nhận đơn đặt hàng","订单确认")}</td><td style="height:auto;padding:8px 6px">${L("Duyệt báo giá","报价审批")}<div style="font-weight:normal;font-style:italic">(${L("Ký và đóng dấu","签字盖章")})</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:36mm"></div>`}</td></tr></table>`
       : `<table class="sign2"><tr><td><div class="b">${L("XÁC NHẬN ĐƠN ĐẶT HÀNG","订单确认")}</div></td><td><div class="b">${L("DUYỆT BÁO GIÁ","报价审批")}</div><div style="font-style:italic">(${L("Ký và đóng dấu","签字盖章")})</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`}
