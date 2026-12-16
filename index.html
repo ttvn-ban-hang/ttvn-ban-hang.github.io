@@ -61,7 +61,7 @@ legend{font-size:12px;font-weight:600;color:var(--pri);padding:0 4px}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:9px 16px;border-radius:10px;z-index:99;display:none}
 #qlines td{padding:4px 3px}#qlines input{padding:5px 5px}#qlines input[type=number]::-webkit-inner-spin-button{display:none}#qlines input[type=number]{-moz-appearance:textfield}
 @media (max-width:700px){main{padding:10px}header h1{font-size:15px}.who span{display:none}th,td{padding:5px 6px}}
-</style>
+.hact{white-space:normal!important;width:150px}.hact .b{padding:4px 8px;font-size:12px;margin:1px 0}</style>
 </head>
 <body>
 <div id="app"></div>
@@ -761,6 +761,7 @@ function editCustomer(id, onSaved){
     <label>Mã KH *<input name="code" value="${esc(c.code||"")}"></label>
     <label>Tên viết tắt (số báo giá)<input name="short_code" value="${esc(c.short_code||"")}" placeholder="VD: CVH"></label>
     <label style="grid-column:span 2">Tên khách hàng *<input name="name" value="${esc(c.name||"")}"></label>
+    <label>MST<input name="tax_code" value="${esc(c.tax_code||"")}"></label>
     ${isAdmin()?`<label>Sale phụ trách<select name="sale_id">${saleOptions(c.sale_id,false)}</select></label>`:""}
     <label style="grid-column:span 2">Địa chỉ *<input name="address" value="${esc(c.address||"")}"></label>
     <label>Người phụ trách *<input name="contact" value="${esc(c.contact||"")}"></label>
@@ -775,7 +776,7 @@ function editCustomer(id, onSaved){
   dlg.showModal();
   $("#csave").onclick = async () => {
     const fd=new FormData($("#cf")), o={};
-    ["code","short_code","name","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
+    ["code","short_code","name","tax_code","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
     if (o.short_code) o.short_code = o.short_code.toUpperCase();
     o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
@@ -1701,7 +1702,8 @@ async function loadContracts(force){
 }
 async function renderContracts(){
   const f = S.filters, myEnt = S.profile?.role==="ketoan" ? (S.profile?.entity||"") : "";
-  if (!S.contracts) { $("#main").innerHTML = `<div class="card">Đang tải hợp đồng…</div>`; await loadContracts(); }
+  if (!S.contracts || !S.cexempt) { $("#main").innerHTML = `<div class="card">Đang tải hợp đồng…</div>`; await loadContracts(); await loadExempt(); }
+  f.hview = f.hview || "check";
   if (myEnt) f.hent = myEnt;
   f.hkind = f.hkind ?? "kh";
   const q = (f.hq||"").toLowerCase();
@@ -1710,14 +1712,20 @@ async function renderContracts(){
     && (!q || [c.partner_name,c.tax_code,c.contract_no,c.note].some(x=>(x||"").toLowerCase().includes(q))));
   const nSap = pool.filter(c=>hdKey(c)==="sap").length, nHet = pool.filter(c=>hdKey(c)==="het").length, nRecv = pool.filter(c=>c.sent_date && !c.received_date).length;
   const chip = (k, n, label, color) => `<span data-hst="${k}" style="cursor:pointer;padding:6px 10px;border-radius:8px;border:2px solid ${f.hst===k?color:"#e5e7eb"};background:${n?"#fff":"#f9fafb"};color:${n?color:"#6b7280"};font-weight:600">${label}: ${num(n)}</span>`;
+  if (f.hview==="check" && f.hkind==="") f.hkind = "kh";
+  const CK = renderContractCheck();
   const types = [...new Set(HD_TYPES.concat(S.contracts.map(c=>c.contract_type).filter(Boolean)))];
   const edit = canAcct();
   $("#main").innerHTML = `<div class="card">
     <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
+    <div class="bar" style="margin-bottom:10px"><button class="b ${f.hview==="check"?"p":""}" data-hview="check">Đối chiếu khách/NCC${CK.bad?` <span class="tag bad">${CK.bad} thiếu</span>`:""}</button><button class="b ${f.hview==="list"?"p":""}" data-hview="list">Danh sách hợp đồng</button>
+      <label style="margin-left:12px">Loại<select id="h_kind"><option value="kh" ${f.hkind==="kh"?"selected":""}>Khách hàng</option><option value="ncc" ${f.hkind==="ncc"?"selected":""}>Nhà cung cấp</option>${f.hview==="list"?`<option value="" ${f.hkind===""?"selected":""}>Tất cả</option>`:""}</select></label>
+      <label>Công ty<select id="h_ent" ${myEnt?"disabled":""}><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.hent===e?"selected":""}>${e}</option>`).join("")}</select></label>
+      ${f.hview==="check"&&f.hkind==="kh"?`<label>Sale<select id="h_sale">${saleOptions(f.hsale)}</select></label><label>Tìm<input id="h_q" value="${esc(f.hq||"")}" placeholder="mã, tên, MST"></label>`:f.hview==="check"?`<label>Tìm<input id="h_q" value="${esc(f.hq||"")}" placeholder="tên, MST"></label>`:""}
+      ${f.hview==="check"?`<button class="b" id="h_xlsx">Tải Excel</button>`:""}</div>
+    ${f.hview==="check" ? CK.html : `
     <div class="bar" style="margin-bottom:10px;gap:8px">${chip("sap",nSap,"⚠ Sắp hết hạn (≤"+HD_WARN_DAYS+" ngày)","#b45309")} ${chip("het",nHet,"Đã hết hạn","var(--bad)")} <span data-hrecv="no" style="cursor:pointer;padding:6px 10px;border-radius:8px;border:2px solid ${f.hrecv==="no"?"#1d4ed8":"#e5e7eb"};color:${nRecv?"#1d4ed8":"#6b7280"};font-weight:600">Đã gửi, chưa nhận lại HĐ: ${num(nRecv)}</span></div>
     <div class="bar">
-      <label>Loại<select id="h_kind"><option value="kh" ${f.hkind==="kh"?"selected":""}>Khách hàng</option><option value="ncc" ${f.hkind==="ncc"?"selected":""}>Nhà cung cấp</option><option value="" ${f.hkind===""?"selected":""}>Tất cả</option></select></label>
-      <label>Công ty<select id="h_ent" ${myEnt?"disabled":""}><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.hent===e?"selected":""}>${e}</option>`).join("")}</select></label>
       <label>Trạng thái<select id="h_st"><option value="">Tất cả</option>${[["con","Còn hạn"],["sap","Sắp hết hạn"],["het","Hết hạn"],["vo","Vô thời hạn"],["tl","Đã thanh lý"],["khac","Chưa rõ hạn"]].map(([k,v])=>`<option value="${k}" ${f.hst===k?"selected":""}>${v}</option>`).join("")}</select></label>
       <label>Loại HĐ<select id="h_type"><option value="">Tất cả</option>${types.map(t=>`<option ${f.htype===t?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
       <label>Nhận lại HĐ<select id="h_recv"><option value="">Tất cả</option><option value="no" ${f.hrecv==="no"?"selected":""}>Đã gửi, chưa nhận</option><option value="yes" ${f.hrecv==="yes"?"selected":""}>Đã nhận</option></select></label>
@@ -1728,21 +1736,111 @@ async function renderContracts(){
     <div class="tw"><table><thead><tr><th rowspan="2">TT</th><th rowspan="2">Tên ${f.hkind==="ncc"?"nhà cung cấp":f.hkind==="kh"?"khách hàng":"đối tác"}</th><th rowspan="2">MST</th><th rowspan="2">Số HĐ</th><th rowspan="2">Loại HĐ</th><th rowspan="2">Thời hạn</th><th rowspan="2">Ngày ký</th><th rowspan="2">Ngày hết hạn</th><th colspan="3" style="text-align:center">Gia hạn</th><th rowspan="2">Trạng thái</th><th rowspan="2">Công ty</th><th rowspan="2">Ghi chú</th></tr>
       <tr><th>Lựa chọn</th><th>Ngày gửi HĐ</th><th>Ngày nhận HĐ</th></tr></thead>
     <tbody>${rows.map((c,i)=>{ const [st,cl]=hdStatus(c), e=hdExpire(c); return `<tr ${edit?`data-hid="${c.id}" style="cursor:pointer" title="Bấm để sửa"`:""}><td>${i+1}</td><td style="white-space:normal;min-width:220px">${esc(c.partner_name)}${f.hkind===""?` <span class="tag">${c.kind==="ncc"?"NCC":"KH"}</span>`:""}</td><td>${esc(c.tax_code||"")}</td><td>${esc(c.contract_no||"")}</td><td>${esc(c.contract_type||"")}</td><td>${esc(c.term||"")}</td><td>${fmtD(c.sign_date)}</td><td>${fmtD(e)}${e&&!c.expire_date?' <span class="muted" title="Tự tính từ ngày ký + thời hạn">(tự tính)</span>':""}</td>
-      <td>${esc(c.renew_option||"")}</td><td>${fmtD(c.sent_date)}</td><td>${c.received_date?fmtD(c.received_date):c.sent_date?'<span class="tag warn">Chưa nhận</span>':""}</td><td><span class="tag ${cl}">${st}</span></td><td>${esc(c.company||"")}</td><td style="white-space:normal;min-width:160px">${esc(c.note||"")}</td></tr>`; }).join("") || `<tr><td colspan="14" class="muted">Chưa có hợp đồng nào.${edit?" Bấm \"+ Thêm hợp đồng\" hoặc \"Tải Excel lên\".":""}</td></tr>`}</tbody></table></div>
+      <td>${esc(c.renew_option||"")}</td><td>${fmtD(c.sent_date)}</td><td>${c.received_date?fmtD(c.received_date):c.sent_date?'<span class="tag warn">Chưa nhận</span>':""}</td><td><span class="tag ${cl}">${st}</span></td><td>${esc(c.company||"")}</td><td style="white-space:normal;min-width:160px">${esc(c.note||"")}</td></tr>`; }).join("") || `<tr><td colspan="14" class="muted">Chưa có hợp đồng nào.${edit?" Bấm \"+ Thêm hợp đồng\" hoặc \"Tải Excel lên\".":""}</td></tr>`}</tbody></table></div>`}
   </div>`;
   const re = () => renderContracts();
   $("#main").querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { f.atab = b.dataset.atab; renderAcct(); });
+  $("#main").querySelectorAll("[data-hview]").forEach(b => b.onclick = () => { f.hview = b.dataset.hview; f.hq = ""; re(); });
+  { const el=$("#h_sale"); if (el) el.onchange = () => { f.hsale = el.value; re(); }; }
+  if (f.hview==="check") { CK.bind(); $("#h_xlsx").onclick = CK.xlsx; }
   $("#main").querySelectorAll("[data-hst]").forEach(b => b.onclick = () => { f.hst = f.hst===b.dataset.hst ? "" : b.dataset.hst; re(); });
   $("#main").querySelectorAll("[data-hrecv]").forEach(b => b.onclick = () => { f.hrecv = f.hrecv==="no" ? "" : "no"; re(); });
   [["h_kind","hkind"],["h_ent","hent"],["h_st","hst"],["h_type","htype"],["h_recv","hrecv"]].forEach(([id,k]) => { const el=$("#"+id); if (el) el.onchange = () => { f[k]=el.value; re(); }; });
-  const hq=$("#h_q"); hq.oninput=()=>{ clearTimeout(hq._t); hq._t=setTimeout(()=>{ f.hq=hq.value; re(); const n=$("#h_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+  const hq=$("#h_q"); if (hq) hq.oninput=()=>{ clearTimeout(hq._t); hq._t=setTimeout(()=>{ f.hq=hq.value; re(); const n=$("#h_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
   $("#main").querySelectorAll("[data-hid]").forEach(tr => tr.onclick = () => editContract(+tr.dataset.hid));
   $("#h_add") && ($("#h_add").onclick = () => editContract(null));
   $("#h_imp") && ($("#h_imp").onclick = importContracts);
-  $("#h_xlsx").onclick = () => downloadXlsx([["Hợp đồng", rows.map((c,i)=>({ "TT":i+1, "Loại":c.kind==="ncc"?"Nhà cung cấp":"Khách hàng", "Tên":c.partner_name, "MST":c.tax_code||"", "Số HĐ":c.contract_no||"", "Loại HĐ":c.contract_type||"", "Thời hạn":c.term||"", "Ngày ký":fmtD(c.sign_date), "Ngày hết hạn":fmtD(hdExpire(c)), "Gia hạn - Lựa chọn":c.renew_option||"", "Ngày gửi HĐ":fmtD(c.sent_date), "Ngày nhận HĐ":fmtD(c.received_date), "Trạng thái":hdStatus(c)[0], "Công ty":c.company||"", "Ghi chú":c.note||"" }))]], `hop-dong-${today()}.xlsx`);
+  if (f.hview==="list") $("#h_xlsx").onclick = () => downloadXlsx([["Hợp đồng", rows.map((c,i)=>({ "TT":i+1, "Loại":c.kind==="ncc"?"Nhà cung cấp":"Khách hàng", "Tên":c.partner_name, "MST":c.tax_code||"", "Số HĐ":c.contract_no||"", "Loại HĐ":c.contract_type||"", "Thời hạn":c.term||"", "Ngày ký":fmtD(c.sign_date), "Ngày hết hạn":fmtD(hdExpire(c)), "Gia hạn - Lựa chọn":c.renew_option||"", "Ngày gửi HĐ":fmtD(c.sent_date), "Ngày nhận HĐ":fmtD(c.received_date), "Trạng thái":hdStatus(c)[0], "Công ty":c.company||"", "Ghi chú":c.note||"" }))]], `hop-dong-${today()}.xlsx`);
 }
-function editContract(id){
-  const f = S.filters, c = id ? S.contracts.find(x=>x.id===id) : { kind:f.hkind||"kh", company:f.hent||(S.profile?.entity||"") }, dlg = $("#dlg");
+// ----- Đối chiếu khách/NCC có phát sinh 12 tháng với hợp đồng -----
+const HD_LOOKBACK = 365, HD_FEW = 2, HD_MANY = 5; // gợi ý "ít phát sinh" khi ≤2 đơn; ≥5 đơn thì bỏ trạng thái Ít phát sinh
+const coKey = v => normName(v).replace(/^(congty|cty)/,"").replace(/(tnhh|cophan|mtv|mottv|motthanhvien|trachnhiemhuuhan)/g,"");
+const isSkipNcc = n => /^kho\s*tm$/i.test((n||"").trim()) || isLinhKien(n);
+async function loadExempt(force){
+  if (S.cexempt && !force) return;
+  const { data, error } = await sb.from("contract_exempt").select("*");
+  if (error) toast("Không tải được danh sách ít phát sinh: "+error.message);
+  S.cexempt = data || [];
+}
+function hdPartners(kind){
+  const from = addDaysISO(today(), -HD_LOOKBACK), m = new Map();
+  S.lines.forEach(l => {
+    if (!l.order_date || l.order_date < from || l.customer_status==="Hủy PO") return;
+    let key, name, full, tax, sale = null, cid = null;
+    if (kind==="kh") { if (isStockCust(l.customer_id)) return; const c = custOf(l.customer_id); if (!c) return; key = "c:"+c.id; name = c.code; full = c.name; tax = c.tax_code; sale = c.sale_id; cid = c.id; }
+    else { const n = (l.supplier_name||"").trim(); if (!n || isSkipNcc(n)) return; const s = S.suppliers.find(x => normName(x.code)===normName(n) || normName(x.name)===normName(n)); key = "n:"+normName(n); name = n; full = s?.name || ""; tax = s?.tax_code; }
+    const company = l.invoice_entity || "";
+    const k = key+"|"+company;
+    const p = m.get(k) || { kind, key, name, full, tax, sale, cid, company, orders:new Set(), amount:0, last:"" };
+    p.orders.add(l.order_date+"|"+(l.po_number||"")); p.amount += kind==="kh" ? n0(l.amount) : Math.round(unitCost(l)*n0(l.qty)); if (l.order_date > p.last) p.last = l.order_date;
+    m.set(k, p);
+  });
+  return [...m.values()];
+}
+function hdMatch(p){
+  const names = [p.full, p.name].filter(Boolean).map(coKey).filter(Boolean);
+  const cs = S.contracts.filter(c => c.kind===p.kind && (!p.company || !c.company || c.company===p.company) &&
+    (c.partner_key ? c.partner_key===p.key : ((p.tax && c.tax_code && c.tax_code.replace(/\D/g,"")===p.tax.replace(/\D/g,"")) || names.includes(coKey(c.partner_name)))));
+  const valid = cs.filter(c => ["con","vo","sap","khac"].includes(hdKey(c))), pick = valid.find(c=>hdKey(c)!=="sap") || valid[0] || cs[0] || null;
+  const ex = S.cexempt.find(e => e.kind===p.kind && e.partner_key===p.key && (e.company===p.company || e.company===""));
+  const n = p.orders.size;
+  let st;
+  if (valid.length) st = hdKey(pick)==="sap" ? ["sap","HĐ sắp hết hạn","warn"] : ["ok","Có HĐ","ok"];
+  else if (ex && n < HD_MANY) st = ["few","Ít phát sinh",""];
+  else if (cs.length) st = ["exp","HĐ hết hạn","bad"];
+  else st = ["miss","Thiếu HĐ","bad"];
+  return { cs, pick, ex, st, n, reEx: ex && n >= HD_MANY };
+}
+function renderContractCheck(){
+  const f = S.filters, edit = canAcct(), kind = f.hkind || "kh";
+  const q = (f.hq||"").toLowerCase();
+  const all = hdPartners(kind).filter(p => !f.hent || p.company===f.hent || !p.company).map(p => ({ ...p, ...hdMatch(p) }));
+  const cnt = k => all.filter(p=>p.st[0]===k).length;
+  const rows = all.filter(p => (!f.hcst || (f.hcst==="bad" ? ["miss","exp"].includes(p.st[0]) : p.st[0]===f.hcst)) && (!f.hsale || p.sale===f.hsale) && (!q || [p.name,p.full,p.tax].some(x=>(x||"").toLowerCase().includes(q))))
+    .sort((a,b) => (["miss","exp","sap","few","ok"].indexOf(a.st[0]) - ["miss","exp","sap","few","ok"].indexOf(b.st[0])) || b.amount - a.amount);
+  const chip = (k, n, label, color) => `<span data-hcst="${k}" style="cursor:pointer;padding:6px 10px;border-radius:8px;border:2px solid ${f.hcst===k?color:"#e5e7eb"};color:${n?color:"#6b7280"};font-weight:600">${label}: ${num(n)}</span>`;
+  const html = `
+    <div class="bar" style="margin-bottom:10px;gap:8px">${chip("bad", cnt("miss")+cnt("exp"), "⚠ Thiếu / hết hạn HĐ", "var(--bad)")} ${chip("miss",cnt("miss"),"Thiếu HĐ","var(--bad)")} ${chip("exp",cnt("exp"),"HĐ hết hạn","var(--bad)")} ${chip("sap",cnt("sap"),"Sắp hết hạn","#b45309")} ${chip("few",cnt("few"),"Ít phát sinh","#4b5563")} ${chip("ok",cnt("ok"),"Có HĐ","#15803d")}</div>
+    <div class="bar"><span class="muted">${kind==="kh"?"Khách":"NCC"} có phát sinh đơn trong ${HD_LOOKBACK/30|0} tháng gần nhất, tách theo công ty xuất HĐ. ${num(rows.length)} dòng. Gợi ý "ít phát sinh" khi ≤ ${HD_FEW} đơn; từ ${HD_MANY} đơn trở lên thì phải có HĐ.</span></div>
+    <div class="tw"><table><thead><tr><th>${kind==="kh"?"Mã KH":"NCC"}</th><th>Tên công ty</th><th>MST</th>${kind==="kh"?"<th>Sale</th>":""}<th>Công ty</th><th class="n">Số đơn</th><th class="n">${kind==="kh"?"Doanh thu":"Tiền hàng nhập"}</th><th>Mua gần nhất</th><th>Hợp đồng</th><th>Trạng thái</th><th>Ghi chú ít phát sinh</th>${edit?"<th></th>":""}</tr></thead>
+    <tbody>${rows.map((p,i) => `<tr><td>${esc(p.name)}</td><td style="white-space:normal;min-width:200px">${esc(p.full||"")}</td><td>${esc(p.tax||p.pick?.tax_code||"")}</td>${kind==="kh"?`<td>${esc(userLabel(p.sale))}</td>`:""}<td>${esc(p.company||"(chưa rõ)")}</td>
+      <td class="n">${num(p.n)}</td><td class="n">${num(p.amount)}</td><td>${fmtD(p.last)}</td>
+      <td style="white-space:normal;min-width:160px">${p.pick?`${esc(p.pick.contract_type||"HĐ")} ký ${fmtD(p.pick.sign_date)}${hdExpire(p.pick)?` · hạn ${fmtD(hdExpire(p.pick))}`:""}${p.cs.length>1?` <span class="muted">(+${p.cs.length-1})</span>`:""}`:""}</td>
+      <td style="white-space:normal;min-width:110px"><span class="tag ${p.st[2]}">${p.st[1]}</span>${!p.ex && ["miss","exp"].includes(p.st[0]) && p.n<=HD_FEW?` <div class="muted" style="font-size:12px">có thể ít phát sinh</div>`:""}${p.reEx?` <div class="muted" style="font-size:12px;color:var(--bad)">đã mua ${p.n} đơn, bỏ "ít phát sinh"</div>`:""}</td>
+      <td style="white-space:normal">${p.ex?esc(p.ex.note||"Ít phát sinh"):""}</td>
+      ${edit?`<td class="hact" style="min-width:170px">${["miss","exp","sap"].includes(p.st[0])||p.st[0]==="few"?`<button class="b" data-hadd="${i}">+ HĐ</button> <button class="b" data-hlink="${i}">Gắn HĐ</button> `:""}${p.ex?`<button class="b" data-hunex="${i}">Bỏ ít PS</button>`:["miss","exp"].includes(p.st[0])?`<button class="b" data-hex="${i}">Ít PS</button>`:""}</td>`:""}</tr>`).join("") || `<tr><td colspan="12" class="muted">Không có dòng nào.</td></tr>`}</tbody></table></div>`;
+  const bind = () => {
+    $("#main").querySelectorAll("[data-hcst]").forEach(b => b.onclick = () => { f.hcst = f.hcst===b.dataset.hcst ? "" : b.dataset.hcst; renderContracts(); });
+    $("#main").querySelectorAll("[data-hadd]").forEach(b => b.onclick = () => { const p = rows[+b.dataset.hadd]; editContract(null, { kind:p.kind, company:p.company||"", partner_name:p.full||p.name, tax_code:p.tax||"", partner_key:p.key }); });
+    $("#main").querySelectorAll("[data-hlink]").forEach(b => b.onclick = () => linkContract(rows[+b.dataset.hlink]));
+    $("#main").querySelectorAll("[data-hex]").forEach(b => b.onclick = async () => {
+      const p = rows[+b.dataset.hex]; const note = prompt(`Ghi chú ít phát sinh cho ${p.name}${p.company?" ("+p.company+")":""}:`, `Ít phát sinh, ${p.n} đơn/12 tháng`); if (note===null) return;
+      const { data, error } = await sb.from("contract_exempt").upsert({ kind:p.kind, company:p.company||"", partner_key:p.key, note:note.trim()||"Ít phát sinh" }, { onConflict:"kind,company,partner_key" }).select().single();
+      if (error) { toast(error.message); return; } S.cexempt = S.cexempt.filter(e=>e.id!==data.id).concat(data); toast("Đã đánh dấu ít phát sinh"); renderContracts(); });
+    $("#main").querySelectorAll("[data-hunex]").forEach(b => b.onclick = async () => {
+      const p = rows[+b.dataset.hunex]; const { error } = await sb.from("contract_exempt").delete().eq("id", p.ex.id); if (error) { toast(error.message); return; }
+      S.cexempt = S.cexempt.filter(e=>e.id!==p.ex.id); renderContracts(); });
+  };
+  const xlsx = () => downloadXlsx([["Đối chiếu HĐ", rows.map(p => ({ [kind==="kh"?"Mã KH":"NCC"]:p.name, "Tên công ty":p.full||"", "MST":p.tax||p.pick?.tax_code||"", ...(kind==="kh"?{"Sale":userLabel(p.sale)}:{}), "Công ty":p.company||"", "Số đơn 12 tháng":p.n, [kind==="kh"?"Doanh thu":"Tiền hàng nhập"]:p.amount, "Mua gần nhất":fmtD(p.last), "Loại HĐ":p.pick?.contract_type||"", "Ngày ký":fmtD(p.pick?.sign_date), "Ngày hết hạn":fmtD(p.pick&&hdExpire(p.pick)), "Trạng thái":p.st[1], "Ghi chú ít phát sinh":p.ex?.note||"" }))]], `doi-chieu-hop-dong-${kind}-${today()}.xlsx`);
+  return { html, bind, xlsx, bad: cnt("miss")+cnt("exp") };
+}
+function linkContract(p){
+  const dlg = $("#dlg"); dlg.style.maxWidth = "640px";
+  const list = S.contracts.filter(c => c.kind===p.kind).sort((a,b)=>a.partner_name.localeCompare(b.partner_name));
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Gắn hợp đồng có sẵn cho ${esc(p.name)}</b><button class="b" value="c">✕</button></div>
+    <div class="db"><p class="muted">Dùng khi tên trên hợp đồng khác tên trong app nên app không tự ghép được. Gắn 1 lần, app nhớ luôn.</p>
+    <label>Hợp đồng<select id="lk_c" data-search><option value="">— chọn —</option>${list.map(c=>`<option value="${c.id}">${esc(c.partner_name)} · ${esc(c.contract_type||"")} · ký ${fmtD(c.sign_date)}${c.company?" · "+esc(c.company):""}</option>`).join("")}</select></label><div class="err" id="lk_err"></div></div>
+    <div class="df"><button type="button" class="b p" id="lk_ok">Gắn</button></div></form>`;
+  dlg.onclose = () => { dlg.style.maxWidth=""; }; dlg.showModal(); enhanceAll();
+  $("#lk_ok").onclick = async () => {
+    const id = +$("#lk_c").value; if (!id) { $("#lk_err").textContent = "Chọn 1 hợp đồng."; return; }
+    const { data, error } = await sb.from("contracts").update({ partner_key:p.key, updated_at:new Date().toISOString() }).eq("id", id).select().single();
+    if (error) { $("#lk_err").textContent = error.message; return; }
+    S.contracts = S.contracts.map(x=>x.id===id?data:x); dlg.close(); toast("Đã gắn hợp đồng"); renderContracts();
+  };
+}
+function editContract(id, preset){
+  const f = S.filters, c = id ? S.contracts.find(x=>x.id===id) : (preset || { kind:f.hkind||"kh", company:f.hent||(S.profile?.entity||"") }), dlg = $("#dlg");
   const names = [...new Set((c.kind==="ncc" ? S.suppliers : S.customers).map(x=>x.name).filter(Boolean))];
   dlg.style.maxWidth = "760px";
   dlg.innerHTML = `<form method="dialog" id="hf"><div class="dh"><b>${id?"Sửa hợp đồng":"Thêm hợp đồng"}</b><button class="b" value="c">✕</button></div>
@@ -1768,7 +1866,7 @@ function editContract(id){
     const fd = new FormData($("#hf")), o = {};
     ["kind","company","partner_name","tax_code","contract_no","contract_type","term","sign_date","expire_date","renew_option","sent_date","received_date","note"].forEach(k => o[k] = (fd.get(k)||"").trim() || null);
     if (!o.partner_name) { $("#herr").textContent = "Cần nhập tên đối tác."; return; }
-    o.updated_at = new Date().toISOString();
+    o.updated_at = new Date().toISOString(); if (!id && c.partner_key) o.partner_key = c.partner_key;
     const { data, error } = id ? await sb.from("contracts").update(o).eq("id",id).select().single() : await sb.from("contracts").insert(o).select().single();
     if (error) { $("#herr").textContent = error.message; return; }
     S.contracts = id ? S.contracts.map(x=>x.id===id?data:x) : S.contracts.concat(data);
@@ -2536,7 +2634,7 @@ async function renderKho(){
     "Mã Sapo":r.sapo_code||r.suggested_code||"","Giá nhập Sapo":r.sapo_price??sapoSuggest(r),"Đầu vào HĐ":r.input_invoice,"Ghi chú kho":r.kho_note,"Đã nhập Sapo":fmtD(r.sapo_done_date)}))]], `nhap-sapo-${today()}.xlsx`);
 }
 // ===== Sao lưu =====
-const BACKUP_TABLES = [["order_lines","Đơn hàng"],["customers","Khách hàng"],["suppliers","Nhà cung cấp"],["quotes","Báo giá"],["delivery_notes","Biên bản giao hàng"],["contracts","Hợp đồng"],["profiles","Tài khoản"],["app_settings","Cài đặt"],["sapo_map","Sapo map"]];
+const BACKUP_TABLES = [["order_lines","Đơn hàng"],["customers","Khách hàng"],["suppliers","Nhà cung cấp"],["quotes","Báo giá"],["delivery_notes","Biên bản giao hàng"],["contracts","Hợp đồng"],["contract_exempt","HĐ ít phát sinh"],["profiles","Tài khoản"],["app_settings","Cài đặt"],["sapo_map","Sapo map"]];
 async function backupAll(kind){
   const msg = $("#bk_msg"), btns = [$("#bk_x"), $("#bk_j")]; btns.forEach(b=>b.disabled=true);
   const out = {}, skipped = [];
@@ -2624,7 +2722,7 @@ async function compareRun(){
 
 // ===== Khôi phục =====
 // Thứ tự: khách/NCC trước đơn hàng; báo giá trước đơn (đơn có thể ghi nguồn báo giá); BBGH sau cùng
-const RESTORE_ORDER = [["profiles","Tài khoản (vai trò, tên)",200],["app_settings","Cài đặt",50],["sapo_map","Sapo map",500],["customers","Khách hàng",300],["suppliers","Nhà cung cấp",300],["quotes","Báo giá",15],["order_lines","Đơn hàng",300],["delivery_notes","Biên bản giao hàng",100],["contracts","Hợp đồng",300]];
+const RESTORE_ORDER = [["profiles","Tài khoản (vai trò, tên)",200],["app_settings","Cài đặt",50],["sapo_map","Sapo map",500],["customers","Khách hàng",300],["suppliers","Nhà cung cấp",300],["quotes","Báo giá",15],["order_lines","Đơn hàng",300],["delivery_notes","Biên bản giao hàng",100],["contracts","Hợp đồng",300],["contract_exempt","HĐ ít phát sinh",300]];
 let RESTORE = null;
 async function restorePrepare(){
   const out = $("#rs_out"), file = $("#rs_file").files[0];
