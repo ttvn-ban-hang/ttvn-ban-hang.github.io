@@ -1203,7 +1203,7 @@ async function editQuote(id){
         <label style="grid-column:span 2">Kính gửi<input id="qh_to" value="${esc(q.to_name||"")}"></label>
         <label style="grid-column:span 2">Địa chỉ<input id="qh_addr" value="${esc(q.to_address||"")}"></label>
         <label>Đại diện<input id="qh_contact" value="${esc(q.to_contact||"")}"></label>
-        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px"><input type="checkbox" id="qh_stamp" ${q.with_stamp?"checked":""}> In có dấu treo (dấu đỏ công ty)</label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px"><input type="checkbox" id="qh_stamp" ${q.with_stamp?"checked":""}> In có dấu + chữ ký giám đốc (ô Duyệt báo giá)</label>
       </div>
       <p class="muted" style="margin:10px 0 6px">Chi phí nhập theo <b>1 đơn vị</b>. <b>Thuế NK %</b> tính trên giá mua (không gồm vận chuyển), chỉ với một số mặt hàng đặc thù. <b>Hải quan</b> = chi phí mở tờ khai hải quan khi bán ra cho khách. <b>CP đầu vào</b> để trống = 2% giá mua (NCC không xuất HĐ VAT; có HĐ đầu vào thì gõ 0); giá khai HĐ khác giá mua thực tế thì nhập tay số tiền. <b>Phí dòng HĐ</b> (mua China có lấy đầu vào) nhập cho cả dòng HĐ, tự chia theo SL. % nội bộ, % KH tính trên giá báo. <b>LN muốn %</b> để trống thì giá báo tự tính với LN tối thiểu 10%; gõ tay giá báo mà LN dưới 10% sẽ tô đỏ. Rê chuột vào ô để xem giải thích.</p>
       <div class="tw" style="max-height:none"><table id="qlines"><thead><tr><th>#</th><th>Tên sản phẩm</th><th>ĐVT</th>${NUMF.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Thành tiền</th><th class="n">LN</th>${showBuy?`<th class="n">LN/<br>giá mua</th>`:""}</tr></thead>
@@ -1549,27 +1549,29 @@ function quoteHtml(q, stamp, missing){
     .c{text-align:center}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}
     .spec{font-size:12px;margin-top:4px}.st{color:#1a3ec2;font-weight:bold;text-decoration:underline;margin-bottom:2px}
     .pi{max-width:120px;max-height:110px}
-    .hdw{position:relative}.stamp{position:absolute;top:1mm;left:${isPC?1:-1}mm;width:34mm;height:auto;mix-blend-mode:multiply;transform:rotate(-5deg);pointer-events:none}
+    .hdw{position:relative}.tob{display:flex;gap:10px;align-items:flex-start}.tol{flex:1}.qby{text-align:center;min-width:62mm;line-height:1.5}
+    .gd{display:block;margin:4px auto 0;max-height:45mm;max-width:75mm;width:auto}.sign2{width:100%;margin-top:14px;page-break-inside:avoid}.sign2 td{width:50%;text-align:center;vertical-align:top}
     .signblk{width:88mm;margin:14px 0 0 auto;text-align:center;page-break-inside:avoid}
     .terms{margin-top:8px;font-style:italic;white-space:pre-wrap}
     .sign{width:100%;margin-top:14px}.sign td{width:50%;text-align:center;vertical-align:top;font-weight:bold;height:110px}
     .tools{position:fixed;top:8px;right:8px;font-family:sans-serif}
     .tools button{font-size:14px;padding:8px 14px;cursor:pointer}
     @media print{.tools{display:none}}
-  </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu treo của công ty</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
-    <div class="${isPC?"frame":""}">${head}<div class="${isPC?"fin":""}"><div class="hdw">${stamp?`<img src="${stamp}" class="stamp">`:""}
+  </style></head><body><div class="tools"><button onclick="window.print()">In / Lưu PDF</button></div>${missing?`<div class="tools" style="left:8px;right:auto;background:#fef3c7;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;max-width:420px">Phiếu này có tích "In có dấu" nhưng phần mềm <b>chưa có ảnh dấu ${esc(q.company)}</b>. Admin vào <b>Quản trị › Dấu + chữ ký giám đốc</b> tải ảnh dấu lên, rồi in lại.</div>`:""}<div class="wrap">
+    <div class="${isPC?"frame":""}">${head}<div class="${isPC?"fin":""}"><div class="hdw">
     <h1>BÁO GIÁ</h1><div class="no">Số : ${esc(q.quote_no||"")}</div>
     <div class="dt">${dateTxt}</div>
-    <div class="to"><b>Kính gửi : ${esc(coName(q.to_name))}</b></div>
+    <div class="tob"><div class="tol"><div class="to"><b>Kính gửi : ${esc(coName(q.to_name))}</b></div>
     ${q.to_address?`<div class="to">${isPC?"Địa chỉ":"Đ/C"} : ${esc(q.to_address)}</div>`:""}
-    ${q.to_contact?`<div class="to">Đại diện : ${esc(q.to_contact)}</div>`:""}
+    ${q.to_contact?`<div class="to">Đại diện : ${esc(q.to_contact)}</div>`:""}</div>
+    <div class="qby"><div class="b">NGƯỜI BÁO GIÁ</div><div class="b" style="margin-top:4px">${esc(who)}</div>${tel?`<div>DĐ: ${esc(tel)}</div>`:""}</div></div>
     <div class="to" style="margin:8px 0">Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :</div></div>
     <table class="items"><thead><tr><th>No</th><th>Tên sản phẩm<br>(Part Name)</th>${hasImg?"<th>Hình ảnh<br>(Picture)</th>":""}${hasCode?"<th>Mã hàng<br>(Code)</th>":""}<th>Đơn vị<br>(Unit)</th><th>Số lượng<br>(Qty)</th><th>Đơn giá<br>(Unit price)<br>(VND)</th><th>Thành tiền<br>(Total)<br>(VND)</th>${hasDel?"<th>Giao hàng<br>(Delivery)</th>":""}<th>Ghi chú<br>(Remarks)</th></tr></thead>
     <tbody>${body}${totals}</tbody></table>
     ${q.terms?`<div class="terms"><b>Điều khoản</b>\n${esc((t => !/thanh toán/i.test(t) && C.terms.includes("3. Thanh toán") ? t.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t)(vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms))}</div>`:""}
     ${isPC
-      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đặt hàng</td><td style="height:22px">Phụ trách báo giá</td></tr><tr><td></td><td style="vertical-align:middle;padding:6px"><div>${esc(who)}</div>${tel?`<div style="font-weight:normal;margin-top:4px">DĐ: ${esc(tel)}</div>`:""}</td></tr></table>`
-      : `<div class="signblk"><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">NGƯỜI BÁO GIÁ</div><div class="b" style="margin-top:14px">${esc(who)}</div>${tel?`<div style="margin-top:2px">DĐ: ${esc(tel)}</div>`:""}</div>`}
+      ? `<table class="sign items" style="margin-top:8px"><tr><td style="height:22px">Xác nhận đơn đặt hàng</td><td style="height:22px">Duyệt báo giá<div style="font-weight:normal;font-style:italic">(Ký và đóng dấu)</div></td></tr><tr><td></td><td style="vertical-align:middle;padding:6px">${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`
+      : `<table class="sign2"><tr><td><div class="b">XÁC NHẬN ĐƠN ĐẶT HÀNG</div></td><td><div style="font-style:italic">${dateTxt}</div><div class="b" style="margin-top:4px">DUYỆT BÁO GIÁ</div><div style="font-style:italic">(Ký và đóng dấu)</div>${stamp?`<img src="${stamp}" class="gd">`:`<div style="height:40mm"></div>`}</td></tr></table>`}
   </div></div></div><script>window.onload=()=>{ if(!document.querySelector('.tools + .tools')) setTimeout(()=>window.print(),300); }<\/script></body></html>`;
 }
 
@@ -2249,8 +2251,8 @@ function renderAdmin(){
   <div class="card"><h3 style="margin-top:0">Cài đặt chung</h3>
     <div class="bar"><label>Phí mỗi dòng hóa đơn đầu vào (mua China, gợi ý trên phiếu tính giá)<input id="set_fee" type="text" inputmode="decimal" data-money value="${fmtMoney(invFeeDefault())}"></label><button class="b p" id="set_save">Lưu cài đặt</button></div>
   </div>
-  <div class="card"><h3 style="margin-top:0">Dấu treo của công ty (in khi sale tích "In có dấu treo")</h3>
-    <p class="muted">Ảnh nền trong suốt (PNG), CHỈ có dấu đỏ tròn, không chữ ký, không tên giám đốc; in ở góc trên bên trái, đè lên phần tên công ty. Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá có tích "In có dấu".</p>
+  <div class="card"><h3 style="margin-top:0">Dấu + chữ ký giám đốc (in ở ô Duyệt báo giá khi sale tích "In có dấu")</h3>
+    <p class="muted">Ảnh nền trong suốt (PNG) gồm dấu đỏ + chữ ký + tên giám đốc của từng công ty; in ở ô Duyệt báo giá (ký và đóng dấu). Ảnh được cất trong cơ sở dữ liệu, không ai xem trực tiếp được; chỉ in ra trên báo giá có tích "In có dấu".</p>
     <div class="bar" id="st_box">${ENTITIES.map(e=>`<label>${e} <span class="muted" data-st="${e}">…</span><input type="file" accept="image/*" data-stamp="${e}"></label>`).join("")}</div>
   </div>
   `;
