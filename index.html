@@ -1526,12 +1526,16 @@ async function printQuote(id){
 // Tên công ty khách, bỏ phần người mua ở cuối (vd "CÔNG TY ABC-Ms.Oanh" -> "CÔNG TY ABC")
 function coName(t){ return (t||"").replace(/\s*[-–(,]\s*(Ms|Mr|Mrs|Miss|Mss|Chị|Anh|C|A)\.?\s+?[^-–]*\)?\s*$/i, "").replace(/\s*[-–]\s*(Ms|Mr|Mrs|Miss)\.?\S*\s*$/i,"").trim(); }
 // Song ngữ báo giá: khóa = chữ Trung; thêm ngôn ngữ mới thì thêm 1 bảng ở đây + 1 dòng trong QLANGS
-const QLANGS = [["zh","Trung"],["en","Anh"],["ko","Hàn"]];
+const QLANGS = [["zh","Trung"],["en","Anh"],["ko","Hàn"],["ja","Nhật"]];
 const QL = {
   en:{"报价单":"QUOTATION","公司名称":"Company","地址":"Address","客户收报价":"Attention","负责人":"Sales person","电话":"Phone","报价日期":"Date",
     "首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！":"Thank you for your interest in our products. We are pleased to quote the following items:",
     "产品名称":"Part Name","图像":"Picture","物料编码":"Code","单位":"Unit","数量":"Qty","单价（越南盾）":"Unit price (VND)","总共":"Total (VND)","交货期":"Delivery","笔记":"Remarks",
     "未含增值税合计":"Total before VAT","增值税":"VAT","含增值税总计":"Total incl. VAT","合计":"Total","条款":"Terms","订单确认":"Order confirmation","报价审批":"Quotation approval","签字盖章":"Signature & stamp"},
+  ja:{"报价单":"御見積書","公司名称":"会社名","地址":"住所","客户收报价":"ご担当者","负责人":"担当者","电话":"電話","报价日期":"見積日",
+    "首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！":"平素より格別のご高配を賜り、誠にありがとうございます。下記の通りお見積り申し上げます。",
+    "产品名称":"品名","图像":"画像","物料编码":"品番","单位":"単位","数量":"数量","单价（越南盾）":"単価 (VND)","总共":"金額 (VND)","交货期":"納期","笔记":"備考",
+    "未含增值税合计":"小計 (税抜)","增值税":"付加価値税","含增值税总计":"合計 (税込)","合计":"合計","条款":"条件","订单确认":"注文確認","报价审批":"見積承認","签字盖章":"署名・捺印"},
   ko:{"报价单":"견적서","公司名称":"회사명","地址":"주소","客户收报价":"수신자","负责人":"담당자","电话":"전화","报价日期":"견적일",
     "首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！":"귀사의 관심에 감사드리며, 아래와 같이 견적을 드립니다.",
     "产品名称":"품명","图像":"이미지","物料编码":"품번","单位":"단위","数量":"수량","单价（越南盾）":"단가 (VND)","总共":"금액 (VND)","交货期":"납기","笔记":"비고",
