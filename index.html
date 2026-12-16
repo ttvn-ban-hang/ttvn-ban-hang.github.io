@@ -489,11 +489,17 @@ const lateDays = l => daysBetween(l.delivery_planned, today());
 const invMode = l => l.invoice_mode==="Nhờ xuất" ? "NX" : l.invoice_mode; // "Nhờ xuất" = tên cũ của NX
 const isNoVat = l => warnBase(l) && !!l.delivery_actual && !isInvoiced(l) && !l.no_invoice && l.invoice_mode!=="Không lấy HĐ" && daysBetween(l.delivery_actual, today()) >= VAT_WARN_DAYS;
 const noVatDays = l => daysBetween(l.delivery_actual, today());
+// Hạn thanh toán: ngày xuất HĐ + số ngày nợ (kế toán nhập). Quá hạn = chưa thanh toán mà đã qua hạn.
+const addDaysISO = (d,n) => { const t=new Date(d+"T00:00:00"); t.setDate(t.getDate()+n); return new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const dueDate = l => isInvoiced(l) && l.invoice_date && l.pay_days!=null && l.pay_days!=="" ? addDaysISO(l.invoice_date, +l.pay_days) : null;
+const isOverdue = l => warnBase(l) && !l.paid && !!dueDate(l) && dueDate(l) < today();
+const overDays = l => daysBetween(dueDate(l), today());
+const termDays = c => { const m=String(c?.payment_terms||"").match(/(\d+)\s*ng/i); return m?+m[1]:null; };
 function filteredLines(){
   const f = S.filters, q=(f.q||"").toLowerCase();
   const out = S.lines.filter(l =>
     (!f.sale || l.sale_id===f.sale) &&
-    (!f.warn || (f.warn==="late" ? isLate(l) : isNoVat(l))) &&
+    (!f.warn || (f.warn==="late" ? isLate(l) : f.warn==="due" ? isOverdue(l) : isNoVat(l))) &&
     (!f.cust || String(l.customer_id)===f.cust) &&
     (!f.from || l.order_date>=f.from) && (!f.to || l.order_date<=f.to) &&
     (!f.st || custPay(l)===f.st) &&
@@ -509,12 +515,13 @@ function filteredLines(){
   // Đang xem cảnh báo: mã trễ / để lâu nhất lên đầu
   if (f.warn==="late") out.sort((a,b)=>(a.delivery_planned||"").localeCompare(b.delivery_planned||""));
   if (f.warn==="novat") out.sort((a,b)=>(a.delivery_actual||"").localeCompare(b.delivery_actual||""));
+  if (f.warn==="due") out.sort((a,b)=>dueDate(a).localeCompare(dueDate(b)));
   return out;
 }
 function setWarn(w){ const f=S.filters; S.filters = f.warn===w ? { sale:f.sale } : { sale:f.sale, warn:w }; S.selected.clear(); renderOrders(); }
 function warnBox(){
   const f=S.filters, mine = S.lines.filter(l => (viewAll()||l.sale_id===S.me.id) && (!f.sale || l.sale_id===f.sale));
-  const nLate = mine.filter(isLate).length, nVat = mine.filter(isNoVat).length;
+  const nLate = mine.filter(isLate).length, nVat = mine.filter(isNoVat).length, nDue = mine.filter(isOverdue).length;
   const box = (key, n, title, sub) => `<div onclick="setWarn('${key}')" title="Bấm để ${f.warn===key?"bỏ lọc":"lọc danh sách"}" style="cursor:pointer;flex:1;min-width:220px;padding:10px 14px;border-radius:10px;border:2px solid ${f.warn===key?"var(--bad)":n?"#fca5a5":"#e5e7eb"};background:${n?"#fef2f2":"#f9fafb"}">
       <div style="font-size:13px;font-weight:600;color:${n?"var(--bad)":"#6b7280"}">${title}</div>
       <div style="font-size:26px;font-weight:700;color:${n?"var(--bad)":"#6b7280"}">${num(n)} <span style="font-size:13px;font-weight:400">mã</span></div>
@@ -522,9 +529,10 @@ function warnBox(){
   return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
     ${box("late", nLate, "⚠ Giao chậm", "Quá ngày giao dự kiến mà chưa giao")}
     ${box("novat", nVat, "⚠ Đã giao "+VAT_WARN_DAYS+" ngày, chưa xuất VAT", "Tính từ ngày giao thực tế, chưa có hóa đơn")}
+    ${box("due", nDue, "⚠ Quá hạn thanh toán", "Ngày xuất HĐ + số ngày nợ kế toán nhập, khách chưa thanh toán")}
   </div>`;
 }
-const warnTag = l => isLate(l) ? `<div><span class="tag bad">Trễ ${lateDays(l)} ngày (hẹn ${fmtD(l.delivery_planned)})</span></div>` : isNoVat(l) ? `<div><span class="tag bad">Giao ${noVatDays(l)} ngày, chưa xuất VAT</span></div>` : "";
+const warnTag = l => (isOverdue(l) ? `<div><span class="tag bad">Quá hạn TT ${overDays(l)} ngày (hạn ${fmtD(dueDate(l))})</span></div>` : "") + (isLate(l) ? `<div><span class="tag bad">Trễ ${lateDays(l)} ngày (hẹn ${fmtD(l.delivery_planned)})</span></div>` : isNoVat(l) ? `<div><span class="tag bad">Giao ${noVatDays(l)} ngày, chưa xuất VAT</span></div>` : "");
 function renderOrders(){
   const f=S.filters;
   const rows = filteredLines();
@@ -715,7 +723,7 @@ function lineToRow(l){
     "Ngày nhận":fmtD(l.order_date), "Sale":userLabel(l.sale_id), "Khách":custOf(l.customer_id)?.code||"", "Tên hàng hóa":l.item_name, "Mã hàng":l.item_code||"", "Tên xuất HĐ":l.invoice_name||"",
     "Giá nhập VN":l.cost_vn, "China có vc":l.cost_cn_ship, "China chưa vc":l.cost_cn_noship, "ĐVT":l.unit, "Số lượng":l.qty, "Giá bán":l.price, "Thành tiền":l.amount,
     "Ngày giao DK":fmtD(l.delivery_planned), "Ngày giao TT":fmtD(l.delivery_actual), "Hình thức vc":l.shipping_method, "TT khách":custPay(l), "Hình thức TT":l.payment_method, "Số PO":l.po_number,
-    "Hình thức HĐ":invMode(l)||(l.no_invoice?"Không lấy HĐ":""), "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
+    "Hình thức HĐ":invMode(l)||(l.no_invoice?"Không lấy HĐ":""), "Bên xuất":l.invoice_entity, "Trạng thái HĐ":l.no_invoice&&!isInvoiced(l)?"Không lấy HĐ":l.invoice_status, "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "Số ngày nợ":l.pay_days??"", "Hạn TT":fmtD(dueDate(l)), "Quá hạn (ngày)":isOverdue(l)?overDays(l):"", "VAT %":l.vat_rate??"", "NCC":l.supplier_name, "Ngày nhận hàng DK":fmtD(l.supplier_eta), "Ngày nhận hàng":fmtD(l.supplier_received),
     "TT NCC":l.supplier_status, "Hình thức TT NCC":l.supplier_payment_method, "Đầu vào HĐ":l.input_invoice, "Vc China":l.cost_ship_cn, "Vc VN":l.cost_ship_vn, "Hải quan":l.cost_customs, "Phí ủy thác":l.cost_entrust, "Nhập chính ngạch cho":l.import_entity||"", "CP đầu vào":l.cost_input,
     "% nội bộ":l.pct_internal, "% khách":l.pct_customer, "GG":l.send_price, "Lãi gộp":grossProfit(l), "LN %":lnSell(l)===null?null:Math.round(lnSell(l)*1000)/10, ...(seeBuy()?{"LN/giá mua %":lnBuy(l)===null?null:Math.round(lnBuy(l)*1000)/10}:{}), "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date), "Tháng trả CK":l.ck_month?l.ck_month.slice(0,7):"", "CK đã trả":l.ck_amount, "Ghi chú":l.note
   };
@@ -1666,6 +1674,12 @@ function acctBase(){
     (!f.asale || l.sale_id===f.asale) && (!f.acust || String(l.customer_id)===f.acust) && (!f.aent || (l.invoice_entity||"")===f.aent || (!l.invoice_entity && !isInvoiced(l))) &&
     (!f.aq || [l.item_name,l.invoice_name,l.po_number,l.invoice_no,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(f.aq.toLowerCase()))));
 }
+// Gợi ý số ngày nợ: lần gần nhất kế toán nhập cho khách này, không có thì lấy số trong "Điều khoản TT" của khách
+function lastPayDays(l){
+  if (!l) return null;
+  const prev = S.lines.filter(x=>x.customer_id===l.customer_id && x.pay_days!=null && x.invoice_date).sort((a,b)=>b.invoice_date.localeCompare(a.invoice_date))[0];
+  return prev ? prev.pay_days : termDays(custOf(l.customer_id));
+}
 function renderAcct(){
   const f = S.filters; f.atab = f.atab || "cho"; if (f.amonth===undefined) f.amonth = thisMonth(); const myEnt = S.profile?.role==="ketoan" ? (S.profile?.entity||"") : ""; if (myEnt) f.aent = myEnt; else if (f.aent===undefined) f.aent = "";
   const base = acctBase();
@@ -1717,12 +1731,13 @@ function renderAcct(){
     cols = `<th></th><th>Ngày nhận đơn</th><th>NCC</th><th>Hình thức TT</th><th>Đầu vào</th><th>Khách</th><th>Sale</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Tiền hàng nhập</th><th>Ngày nhận hàng</th><th class="n">Số ngày nợ</th><th>Ngày trả NCC</th>`;
     rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${esc(l.supplier_name||"")}</td><td>${esc(l.supplier_payment_method||"")}</td><td>${esc(l.input_invoice||"")}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(Math.round(unitCost(l)*n0(l.qty)))}</td><td>${fmtD(l.supplier_received)}</td><td class="n">${suppPay(l)==="Đã thanh toán"||!(l.supplier_received||l.order_date)?"":Math.floor((Date.now()-new Date(l.supplier_received||l.order_date).getTime())/86400000)}</td><td>${l.supplier_paid_date?`<span class="tag ok">${fmtD(l.supplier_paid_date)}</span>`:suppPay(l)==="Đã thanh toán"?`<span class="tag ok">Đã TT</span>`:""}</td></tr>`;
   } else {
-    rows = base.filter(l => isInvoiced(l) && (f.apaid==="yes" ? l.paid : !l.paid));
-    extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán</option></select></label>`;
-    actions = canAcct() ? (f.apaid==="yes" ? `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Sửa ngày khách TT (${sel.size})</button> <button class="b" id="a_unpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã thanh toán (${sel.size})</button>` : `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Khách đã thanh toán (${sel.size})</button>`) : "";
-    cols = `<th></th><th>Ngày xuất HĐ</th><th>Số HĐ</th><th>Bên xuất</th><th>Khách</th><th>Sale</th><th>Điều khoản TT</th><th>Số PO</th><th>Tên hàng</th><th class="n">Tổng có VAT</th><th class="n">Số ngày từ khi xuất</th><th>Ngày khách TT</th>`;
+    rows = base.filter(l => isInvoiced(l) && (f.apaid==="yes" ? l.paid : !l.paid) && (!f.adue || f.apaid==="yes" || (f.adue==="over" ? isOverdue(l) : f.adue==="none" ? l.pay_days==null : !isOverdue(l) && l.pay_days!=null)));
+    extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán</option></select></label>
+      ${f.apaid==="yes"?"":`<label>Hạn TT<select id="a_due"><option value="">Tất cả</option><option value="over" ${f.adue==="over"?"selected":""}>Quá hạn</option><option value="ok" ${f.adue==="ok"?"selected":""}>Chưa đến hạn</option><option value="none" ${f.adue==="none"?"selected":""}>Chưa nhập số ngày nợ</option></select></label>`}`;
+    actions = canAcct() ? (f.apaid==="yes" ? `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Sửa ngày khách TT (${sel.size})</button> <button class="b" id="a_unpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã thanh toán (${sel.size})</button>` : `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Khách đã thanh toán (${sel.size})</button> <button class="b" id="a_days" ${sel.size?"":"disabled"}>Nhập số ngày nợ (${sel.size})</button>`) : "";
+    cols = `<th></th><th>Ngày xuất HĐ</th><th>Số HĐ</th><th>Bên xuất</th><th>Khách</th><th>Sale</th><th>Điều khoản TT</th><th>Số PO</th><th>Tên hàng</th><th class="n">Tổng có VAT</th><th class="n">Số ngày từ khi xuất</th><th class="n">Số ngày nợ</th><th>Hạn TT</th><th>Ngày khách TT</th>`;
     rows._html = l => { const days = Math.floor((Date.now() - new Date(l.invoice_date).getTime())/86400000); return `<tr>${ck(l)}<td>${fmtD(l.invoice_date)}</td><td>${esc(l.invoice_no||"")}</td><td>${esc(l.invoice_entity||"")}</td>${common(l)}<td>${esc(custOf(l.customer_id)?.payment_terms||"")}</td><td>${esc(l.po_number||"")}</td><td style="white-space:normal;min-width:160px">${esc(l.invoice_name||l.item_name)}</td>
-      <td class="n"><b>${num(n0(l.amount)+lineVat(l))}</b></td><td class="n" style="${!l.paid&&days>90?"color:var(--bad);font-weight:700":""}">${l.paid?"":days}</td><td>${fmtD(l.paid_date)}</td></tr>`; };
+      <td class="n"><b>${num(n0(l.amount)+lineVat(l))}</b></td><td class="n">${l.paid?"":days}</td><td class="n">${l.pay_days??""}</td><td>${dueDate(l)?(isOverdue(l)?`<span class="tag bad">${fmtD(dueDate(l))} · quá ${overDays(l)} ngày</span>`:fmtD(dueDate(l))):""}</td><td>${fmtD(l.paid_date)}</td></tr>`; };
   }
   rows.sort((a,b)=> f.atab==="da"||f.atab==="congno" ? (b.invoice_date||"").localeCompare(a.invoice_date||"") || String(a.invoice_no||"").localeCompare(String(b.invoice_no||"")) : (b.order_date||"").localeCompare(a.order_date||""));
   const ids = new Set(rows.map(l=>l.id)); [...sel].forEach(id=>{ if(!ids.has(id)) sel.delete(id); });
@@ -1730,6 +1745,7 @@ function renderAcct(){
   const tot = rows.reduce((a,l)=>a+n0(l.amount),0), totVat = f.atab==="noinv" ? 0 : rows.reduce((a,l)=>a+lineVat(l),0);
   const selRows = rows.filter(l=>sel.has(l.id)), selTot = selRows.reduce((a,l)=>a+n0(l.amount),0);
   $("#main").innerHTML = `<div class="card">
+    ${(n => n ? `<div onclick="S.filters.atab='congno';S.filters.apaid='';S.filters.adue='over';S._asel.clear();renderAcct()" style="cursor:pointer;margin-bottom:10px;padding:8px 12px;border-radius:8px;border:2px solid #fca5a5;background:#fef2f2;color:var(--bad);font-weight:600">⚠ ${num(n)} dòng quá hạn thanh toán (khách chưa trả) · bấm để xem</div>` : "")(base.filter(isOverdue).length)}
     <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
     <div class="bar">
       <label>Sale<select id="a_sale">${saleOptions(f.asale)}</select></label>
@@ -1747,7 +1763,7 @@ function renderAcct(){
   const re = () => renderAcct();
   $("#main").querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { f.atab = b.dataset.atab; sel.clear(); if (b.dataset.atab==="congno") f.amonth = f.amonth; re(); });
   const bind = (id,key) => { const el=$("#"+id); if (el) el.onchange = () => { f[key] = el.type==="checkbox" ? el.checked : el.value; if (key==="asale") f.acust=""; sel.clear(); re(); }; };
-  bind("a_sale","asale"); bind("a_cust","acust"); bind("a_ent","aent"); bind("a_month","amonth"); bind("a_deliv","adeliv"); bind("a_input","ainput"); bind("a_ncc","ancc"); bind("a_recv","arecv"); bind("a_paid","apaid"); bind("a_npaid","anpaid");
+  bind("a_sale","asale"); bind("a_cust","acust"); bind("a_ent","aent"); bind("a_month","amonth"); bind("a_deliv","adeliv"); bind("a_input","ainput"); bind("a_ncc","ancc"); bind("a_recv","arecv"); bind("a_paid","apaid"); bind("a_npaid","anpaid"); bind("a_due","adue");
   const aq=$("#a_q"); aq.oninput=()=>{ clearTimeout(aq._t); aq._t=setTimeout(()=>{ f.aq=aq.value; re(); const n=$("#a_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
   $("#main").querySelectorAll("[data-sel]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.sel; cb.checked?sel.add(id):sel.delete(id); re(); });
   $("#a_all").onchange = e => { shown.forEach(l => e.target.checked ? sel.add(l.id) : sel.delete(l.id)); re(); };
@@ -1755,7 +1771,7 @@ function renderAcct(){
     "Ngày nhận":fmtD(l.order_date), "Ngày giao":fmtD(l.delivery_actual), "Khách":custOf(l.customer_id)?.code||"", "Sale":userLabel(l.sale_id), "Tên hàng xuất HĐ":l.invoice_name||"", "Tên hàng":l.item_name, "Số PO":l.po_number||"", "Bên xuất":l.invoice_entity||"",
     "ĐVT":l.unit||"", "SL":n0(l.qty), "Đơn giá":n0(l.price), "Thành tiền":n0(l.amount), "NCC":l.supplier_name||"", "Đầu vào":l.input_invoice||"", "Giá nhập":unitCost(l)||"", "Đã nhận HĐ đầu vào":l.input_received?"Có":"", "Số HĐ đầu vào":l.input_invoice_no||"", "Ngày HĐ đầu vào":fmtD(l.input_invoice_date),
     "TT khách":custPay(l), "HT thanh toán khách":l.payment_method||"", "TT NCC":suppPay(l), "Ngày trả NCC":fmtD(l.supplier_paid_date), "HT thanh toán NCC":l.supplier_payment_method||"",
-    "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "VAT %":isInvoiced(l)?(l.vat_rate??DEFAULT_VAT):"", "Tiền VAT":isInvoiced(l)?lineVat(l):"", "Tổng tiền":isInvoiced(l)?n0(l.amount)+lineVat(l):"", "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date) }))]], `ke-toan-${f.atab}-${today()}.xlsx`);
+    "Ngày xuất HĐ":fmtD(l.invoice_date), "Số HĐ":l.invoice_no||"", "Số ngày nợ":l.pay_days??"", "Hạn TT":fmtD(dueDate(l)), "Quá hạn (ngày)":isOverdue(l)?overDays(l):"", "VAT %":isInvoiced(l)?(l.vat_rate??DEFAULT_VAT):"", "Tiền VAT":isInvoiced(l)?lineVat(l):"", "Tổng tiền":isInvoiced(l)?n0(l.amount)+lineVat(l):"", "Khách đã TT":l.paid?"Có":"", "Ngày khách TT":fmtD(l.paid_date) }))]], `ke-toan-${f.atab}-${today()}.xlsx`);
   const apply = async (patch, msg) => {
     const idList = [...sel]; if (!idList.length) return;
     let done = [];
@@ -1773,21 +1789,30 @@ function renderAcct(){
       <div class="db"><div class="g">
         <label>Ngày xuất HĐ *<input type="date" id="iv_date" value="${init.date||today()}"></label>
         <label>Số HĐ<input id="iv_no" value="${esc(init.no||"")}" placeholder="vd 0000123"></label>
+        <label>Số ngày nợ<input id="iv_days" type="number" min="0" step="1" value="${init.days??""}" placeholder="vd 30"></label>
         <label>VAT %<input id="iv_vat" type="number" step="any" list="vat_list2" value="${init.vat??DEFAULT_VAT}"><datalist id="vat_list2"><option value="0"><option value="5"><option value="8"><option value="10"></datalist></label>
-      </div><p class="muted">${sel.size} dòng · Thành tiền ${num(selTot)} · VAT và tổng tiền tự tính theo VAT %.</p><div class="err" id="iv_err"></div></div>
+      </div><p class="muted">${sel.size} dòng · Thành tiền ${num(selTot)} · VAT và tổng tiền tự tính theo VAT %. Hạn thanh toán = ngày xuất HĐ + số ngày nợ; quá hạn mà khách chưa trả thì sale và kế toán đều thấy cảnh báo.</p><div class="err" id="iv_err"></div></div>
       <div class="df"><button type="button" class="b p" id="iv_ok">Lưu</button></div></form>`;
     dlg.onclose = () => { dlg.style.maxWidth=""; };
     dlg.showModal();
     $("#iv_ok").onclick = async () => {
       const d = $("#iv_date").value; if (!d) { $("#iv_err").textContent = "Bắt buộc nhập ngày xuất hóa đơn."; return; }
       $("#iv_ok").disabled = true;
-      await onOk({ date:d, no:$("#iv_no").value.trim()||null, vat:$("#iv_vat").value===""?null:Number($("#iv_vat").value) });
+      await onOk({ date:d, no:$("#iv_no").value.trim()||null, vat:$("#iv_vat").value===""?null:Number($("#iv_vat").value), days:$("#iv_days").value===""?null:Math.max(0,Math.round(Number($("#iv_days").value))) });
       dlg.close();
     };
   };
-  $("#a_inv") && ($("#a_inv").onclick = () => invDialog(`Xuất hóa đơn cho ${sel.size} dòng`, {}, v => apply({ invoice_status:"Đã xuất", invoice_date:v.date, invoice_no:v.no, vat_rate:v.vat }, "Đã xuất HĐ cho {n} dòng")));
-  $("#a_edit") && ($("#a_edit").onclick = () => { const f0 = selRows[0]||{}; invDialog(`Sửa hóa đơn ${sel.size} dòng`, { date:f0.invoice_date, no:f0.invoice_no, vat:f0.vat_rate }, v => apply({ invoice_date:v.date, invoice_no:v.no, vat_rate:v.vat }, "Đã sửa {n} dòng")); });
-  $("#a_undo") && ($("#a_undo").onclick = () => { if (confirm(`Hủy xuất HĐ cho ${sel.size} dòng? Doanh số của sale sẽ bị trừ theo.`)) apply({ invoice_status:null, invoice_date:null, invoice_no:null, vat_rate:null }, "Đã hủy xuất HĐ {n} dòng"); });
+  $("#a_inv") && ($("#a_inv").onclick = () => invDialog(`Xuất hóa đơn cho ${sel.size} dòng`, { days:lastPayDays(selRows[0]) }, v => apply({ invoice_status:"Đã xuất", invoice_date:v.date, invoice_no:v.no, vat_rate:v.vat, pay_days:v.days }, "Đã xuất HĐ cho {n} dòng")));
+  $("#a_edit") && ($("#a_edit").onclick = () => { const f0 = selRows[0]||{}; invDialog(`Sửa hóa đơn ${sel.size} dòng`, { date:f0.invoice_date, no:f0.invoice_no, vat:f0.vat_rate, days:f0.pay_days ?? lastPayDays(f0) }, v => apply({ invoice_date:v.date, invoice_no:v.no, vat_rate:v.vat, pay_days:v.days }, "Đã sửa {n} dòng")); });
+  $("#a_undo") && ($("#a_undo").onclick = () => { if (confirm(`Hủy xuất HĐ cho ${sel.size} dòng? Doanh số của sale sẽ bị trừ theo.`)) apply({ invoice_status:null, invoice_date:null, invoice_no:null, vat_rate:null, pay_days:null }, "Đã hủy xuất HĐ {n} dòng"); });
+  $("#a_days") && ($("#a_days").onclick = () => {
+    const dlg=$("#dlg"); dlg.style.maxWidth="440px"; const f0 = selRows[0]||{};
+    dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Số ngày nợ (${sel.size} dòng)</b><button class="b" value="c">✕</button></div>
+      <div class="db"><label>Số ngày nợ<input id="pd_days" type="number" min="0" step="1" value="${f0.pay_days ?? lastPayDays(f0) ?? ""}" placeholder="vd 30"></label><p class="muted">Hạn thanh toán = ngày xuất HĐ + số ngày nợ. Để trống = bỏ theo dõi hạn.</p></div>
+      <div class="df"><button type="button" class="b p" id="pd_ok">Lưu</button></div></form>`;
+    dlg.onclose = () => { dlg.style.maxWidth=""; }; dlg.showModal();
+    $("#pd_ok").onclick = async () => { const v=$("#pd_days").value; $("#pd_ok").disabled=true; await apply({ pay_days: v===""?null:Math.max(0,Math.round(Number(v))) }, "Đã lưu số ngày nợ {n} dòng"); dlg.close(); };
+  });
   $("#a_recvbtn") && ($("#a_recvbtn").onclick = () => {
     const dlg=$("#dlg"); dlg.style.maxWidth="480px";
     dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Đã nhận HĐ đầu vào (${sel.size} dòng)</b><button class="b" value="c">✕</button></div>
