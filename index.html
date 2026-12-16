@@ -481,10 +481,18 @@ const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả
 const custOptions = (val, saleId, withAll=true) => (withAll?`<option value="">Tất cả khách</option>`:`<option value="">-- chọn khách --</option>`) + S.customers.filter(c=>!saleId||c.sale_id===saleId).map(c=>`<option value="${c.id}" data-n="${esc(c.name||"")}" ${String(val)===String(c.id)?"selected":""}>${esc(c.code)}</option>`).join("");
 
 // ===== Đơn hàng =====
+// Cảnh báo: giao chậm (quá ngày giao dự kiến, chưa giao) và đã giao >= 30 ngày (tính từ ngày giao thực tế) mà chưa xuất VAT
+const VAT_WARN_DAYS = 30;
+const warnBase = l => l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id);
+const isLate = l => warnBase(l) && !!l.delivery_planned && l.delivery_planned < today() && !l.delivery_actual && l.goods_status!=="Đã giao";
+const lateDays = l => daysBetween(l.delivery_planned, today());
+const isNoVat = l => warnBase(l) && !!l.delivery_actual && !isInvoiced(l) && !l.no_invoice && l.invoice_mode!=="Không lấy HĐ" && daysBetween(l.delivery_actual, today()) >= VAT_WARN_DAYS;
+const noVatDays = l => daysBetween(l.delivery_actual, today());
 function filteredLines(){
   const f = S.filters, q=(f.q||"").toLowerCase();
-  return S.lines.filter(l =>
+  const out = S.lines.filter(l =>
     (!f.sale || l.sale_id===f.sale) &&
+    (!f.warn || (f.warn==="late" ? isLate(l) : isNoVat(l))) &&
     (!f.cust || String(l.customer_id)===f.cust) &&
     (!f.from || l.order_date>=f.from) && (!f.to || l.order_date<=f.to) &&
     (!f.st || custPay(l)===f.st) &&
@@ -497,13 +505,32 @@ function filteredLines(){
     (!f.miss || lineMiss(l).length) &&
     (!q || [l.item_name,l.invoice_name,l.po_number,l.supplier_name,l.note,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(q)))
   );
+  // Đang xem cảnh báo: mã trễ / để lâu nhất lên đầu
+  if (f.warn==="late") out.sort((a,b)=>(a.delivery_planned||"").localeCompare(b.delivery_planned||""));
+  if (f.warn==="novat") out.sort((a,b)=>(a.delivery_actual||"").localeCompare(b.delivery_actual||""));
+  return out;
 }
+function setWarn(w){ const f=S.filters; S.filters = f.warn===w ? { sale:f.sale } : { sale:f.sale, warn:w }; S.selected.clear(); renderOrders(); }
+function warnBox(){
+  const f=S.filters, mine = S.lines.filter(l => (viewAll()||l.sale_id===S.me.id) && (!f.sale || l.sale_id===f.sale));
+  const nLate = mine.filter(isLate).length, nVat = mine.filter(isNoVat).length;
+  const box = (key, n, title, sub) => `<div onclick="setWarn('${key}')" title="Bấm để ${f.warn===key?"bỏ lọc":"lọc danh sách"}" style="cursor:pointer;flex:1;min-width:220px;padding:10px 14px;border-radius:10px;border:2px solid ${f.warn===key?"var(--bad)":n?"#fca5a5":"#e5e7eb"};background:${n?"#fef2f2":"#f9fafb"}">
+      <div style="font-size:13px;font-weight:600;color:${n?"var(--bad)":"#6b7280"}">${title}</div>
+      <div style="font-size:26px;font-weight:700;color:${n?"var(--bad)":"#6b7280"}">${num(n)} <span style="font-size:13px;font-weight:400">mã</span></div>
+      <div class="muted" style="font-size:12px">${sub}${f.warn===key?" · <b>đang lọc, bấm lại để bỏ</b>":""}</div></div>`;
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+    ${box("late", nLate, "⚠ Giao chậm", "Quá ngày giao dự kiến mà chưa giao")}
+    ${box("novat", nVat, "⚠ Đã giao "+VAT_WARN_DAYS+" ngày, chưa xuất VAT", "Tính từ ngày giao thực tế, chưa có hóa đơn")}
+  </div>`;
+}
+const warnTag = l => isLate(l) ? `<div><span class="tag bad">Trễ ${lateDays(l)} ngày (hẹn ${fmtD(l.delivery_planned)})</span></div>` : isNoVat(l) ? `<div><span class="tag bad">Giao ${noVatDays(l)} ngày, chưa xuất VAT</span></div>` : "";
 function renderOrders(){
   const f=S.filters;
   const rows = filteredLines();
   const total = rows.reduce((a,l)=>a+n0(l.amount),0);
   $("#main").innerHTML = `${f.from ? yearNote(f.from.slice(0,4)) : ""}
   <div class="card">
+    ${warnBox()}
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="f_sale">${saleOptions(f.sale)}</select></label>`:""}
       <label>Khách<select id="f_cust" data-search>${custOptions(f.cust, f.sale)}</select></label>
@@ -534,7 +561,7 @@ function renderOrders(){
           <td><input type="checkbox" data-id="${l.id}" ${S.selected.has(l.id)?"checked":""}></td>
           <td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}
           <td>${esc(custOf(l.customer_id)?.code)}</td>
-          <td style="white-space:normal;min-width:200px">${esc(l.item_name)}${(m => m.length ? `<div><span class="tag bad">Thiếu: ${m.map(x=>x[1]).join(", ")}</span></div>` : "")(lineMiss(l))}</td><td>${esc(l.unit)}</td>
+          <td style="white-space:normal;min-width:200px">${esc(l.item_name)}${(m => m.length ? `<div><span class="tag bad">Thiếu: ${m.map(x=>x[1]).join(", ")}</span></div>` : "")(lineMiss(l))}${warnTag(l)}</td><td>${esc(l.unit)}</td>
           <td class="n">${num(l.qty)}</td><td class="n">${num(unitCost(l)||"")}</td><td class="n">${num(l.price)}</td><td class="n">${num(l.amount)}</td>${isStockCust(l.customer_id) ? `<td colspan="${seeBuy()?2:1}"><span class="tag">nhập tồn kho</span></td>` : !unitCost(l) && l.customer_status!=="Hủy PO" ? `<td colspan="${seeBuy()?2:1}"><span class="tag warn">thiếu giá nhập</span></td>` : lnCell(lnSell(l),LN_MIN_SELL)+(seeBuy()?lnCell(lnBuy(l),LN_MIN_BUY):"")}
           <td>${fmtD(l.delivery_actual)}</td>
           <td>${(st => `<span class="tag ${st==="Hủy PO"?"bad":st==="Đã thanh toán"?"ok":"warn"}">${st}</span>`)(custPay(l))}</td>
