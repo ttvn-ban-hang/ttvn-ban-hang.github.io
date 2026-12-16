@@ -505,7 +505,7 @@ function filteredLines(){
     (!f.st || custPay(l)===f.st) &&
     (!f.inv || (f.inv==="yes" ? isInvoiced(l) : !isInvoiced(l))) &&
     (!f.ent || l.invoice_entity===f.ent) &&
-    (!f.gs || (f.gs==="none" ? !l.goods_status : l.goods_status===f.gs)) &&
+    (!f.gs || (f.gs==="none" ? !l.goods_status : f.gs==="wait2" ? ["Đang chờ hàng về","Chờ giao"].includes(l.goods_status) : l.goods_status===f.gs)) &&
     (!f.inp || (f.inp==="none" ? !(l.input_invoice||"").trim() : f.inp==="TTPC" ? (l.input_invoice||"").trim().toUpperCase().startsWith("TTPC") : (l.input_invoice||"").trim().toLowerCase()===f.inp.toLowerCase())) &&
     (!f.paid || (f.paid==="yes" ? l.paid : !l.paid)) &&
     (!f.nocost || (!unitCost(l) && l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id))) &&
@@ -547,7 +547,7 @@ function renderOrders(){
       <label>Đến ngày<input type="date" id="f_to" value="${f.to||""}"></label>
       <label>TT khách<select id="f_st"><option value="">Tất cả</option>${["Chưa thanh toán","Đã thanh toán","Hủy PO"].map(s=>`<option ${f.st===s?"selected":""}>${s}</option>`).join("")}</select></label>
       <label>Xuất HĐ<select id="f_inv"><option value="">Tất cả</option><option value="yes" ${f.inv==="yes"?"selected":""}>Đã xuất</option><option value="no" ${f.inv==="no"?"selected":""}>Chưa xuất</option></select></label>
-      <label>Tình trạng hàng<select id="f_gs"><option value="">Tất cả</option>${GOODS_STATUS.map(x=>`<option ${f.gs===x?"selected":""}>${x}</option>`).join("")}<option value="none" ${f.gs==="none"?"selected":""}>Chưa chọn</option></select></label>
+      <label>Tình trạng hàng<select id="f_gs"><option value="">Tất cả</option>${GOODS_STATUS.map(x=>`<option ${f.gs===x?"selected":""}>${x}</option>`).join("")}<option value="wait2" ${f.gs==="wait2"?"selected":""}>Đang chờ hàng về + Chờ giao</option><option value="none" ${f.gs==="none"?"selected":""}>Chưa chọn</option></select></label>
       <label>Đầu vào HĐ<select id="f_inp"><option value="">Tất cả</option>${[["Có","Có"],["TTPC","TTPC (cả GC và C)"],["TTPC-GC","TTPC-GC"],["TTPC-C","TTPC-C"],["none","Chưa chọn"]].map(([v,t])=>`<option value="${v}" ${f.inp===v?"selected":""}>${t}</option>`).join("")}</select></label>
       <label>Bên xuất<select id="f_ent"><option value="">Tất cả</option>${ENTITIES.map(s=>`<option ${f.ent===s?"selected":""}>${s}</option>`).join("")}</select></label>
       <label>Tìm<input id="f_q" placeholder="tên hàng, PO, NCC..." value="${esc(f.q||"")}"></label>
