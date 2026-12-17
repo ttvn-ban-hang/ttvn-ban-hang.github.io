@@ -2899,7 +2899,7 @@ async function importPrepare(){
       note: [clean(r[37]), st && !CUST_STATUS.includes(st) ? "TT khách: "+st : "", clean(r[19]) && !ENTITIES.some(e=>e.toLowerCase()===clean(r[19]).toLowerCase()) ? "Bên xuất: "+clean(r[19]) : ""].filter(Boolean).join(" · ") || null,
       paid: st==="Đã thanh toán", source: `import:${fileYear}:${thName}:${i+5}`
     });
-    { const L = lines[lines.length-1]; if (/^không/i.test(L.invoice_status||"")) { L.no_invoice = true; L.invoice_mode = "Không lấy HĐ"; if (L.invoice_date) { L.paid = true; L.paid_date = L.invoice_date; } } }
+    { const L = lines[lines.length-1]; L.no_invoice = false; L.invoice_mode = null; L.paid_date = null; if (/^không/i.test(L.invoice_status||"")) { L.no_invoice = true; L.invoice_mode = "Không lấy HĐ"; if (L.invoice_date) { L.paid = true; L.paid_date = L.invoice_date; } } }
   });
   IMPORT = { saleId, custs:[...custs.values()], lines, file:file.name, year:fileYear };
   const groups = new Map();
