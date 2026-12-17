@@ -954,13 +954,13 @@ const MASTER = {
     ["payment_terms","Thanh toán",/thanh toán|payment/i],["delivery_method","Giao hàng",/giao hàng|delivery/i],["note","Ghi chú",/ghi chú|note/i]] },
   ncc: { title:"nhà cung cấp", table:"suppliers", tpl:"mau-nha-cung-cap.xlsx", fields:[
     ["code","Mã NCC *",/^(mã\s*(ncc|nhà cung cấp)|supplier code)/i,"col"],["name","Tên NCC *",/^(tên\s*(ncc|nhà cung cấp|công ty|cty)|nhà cung cấp$|supplier)/i],
-    ["address","Địa chỉ *",/địa chỉ|address/i],["contact","Người phụ trách *",/người (phụ trách|liên hệ)|đại diện|contact/i],["phone","SĐT *",/sđt|số điện thoại|điện thoại|phone|tel/i],
+    ["address","Địa chỉ",/địa chỉ|address/i],["contact","Người phụ trách",/người (phụ trách|liên hệ)|đại diện|contact/i],["phone","SĐT",/sđt|số điện thoại|điện thoại|phone|tel/i],
     ["tax_code","Mã số thuế",/mst|mã số thuế|tax/i],["bank_account","Số tài khoản / ngân hàng",/số tài khoản|stk|ngân hàng|bank/i],["payment_terms","Thanh toán",/thanh toán|payment/i],["note","Ghi chú",/ghi chú|note/i]] }
 };
 function importMaster(kind){
   const M = MASTER[kind];
   tableImportDialog({ title:`Tải danh sách ${M.title} từ Excel`, accept:".xlsx,.xls,.csv", okLabel:"Nhập", template:M.tpl,
-    help:`Chọn file Excel (.xlsx, .xls, .csv). Bấm <b>Tải file mẫu</b> nếu cần mẫu cột. Bắt buộc có: mã, tên, địa chỉ, người phụ trách, SĐT; dòng thiếu sẽ bị bỏ qua và báo lại. Mã đã có trong phần mềm cũng bỏ qua.`,
+    help:`Chọn file Excel (.xlsx, .xls, .csv). Bấm <b>Tải file mẫu</b> nếu cần mẫu cột. ${kind==='ncc'?'Bắt buộc có tên NCC (không có cột mã thì lấy tên làm mã); các ô khác bổ sung sau':'Bắt buộc có: mã, tên, địa chỉ, người phụ trách, SĐT'}; dòng thiếu sẽ bị bỏ qua và báo lại. Mã đã có trong phần mềm cũng bỏ qua.`,
     extra: kind==="cust" && isAdmin() ? `<label>Sale phụ trách các khách này<select id="ti_sale">${saleOptions(S.me.id,false)}</select></label>` : "",
     fields:M.fields,
     onRows: async (objs, d) => {
@@ -970,9 +970,10 @@ function importMaster(kind){
         const r = {}; M.fields.forEach(([k]) => r[k] = tnorm(o[k]) || null);
         if (r.short_code) r.short_code = r.short_code.toUpperCase();
         if (!r.code && !r.name) return;
+        if (kind==="ncc" && !r.code && r.name) r.code = r.name;
         const miss = M.fields.filter(f=>f[1].endsWith("*") && !r[f[0]]).map(f=>f[1].replace(" *",""));
         if (miss.length) { bad.push(`dòng ${o._row} thiếu ${miss.join(", ")}`); return; }
-        if (phoneErr(r.phone)) { bad.push(`dòng ${o._row}: ${phoneErr(r.phone)}`); return; }
+        if (kind==="cust" && phoneErr(r.phone)) { bad.push(`dòng ${o._row}: ${phoneErr(r.phone)}`); return; }
         const key = r.code.toLowerCase(); if (have.has(key) || seen.has(key)) { dup.push(r.code); return; } seen.add(key);
         r._k = key;
         if (kind==="cust") { r.sale_id = isAdmin() ? (d.querySelector("#ti_sale")?.value || S.me.id) : S.me.id; r.pricing_type = "khong"; }
@@ -1016,6 +1017,7 @@ function editSupplier(id){
   dlg.showModal();
   $("#ssave").onclick = async () => {
     const fd = new FormData($("#sf")), o = {}; F.forEach(([k]) => o[k] = (fd.get(k)||"").trim() || null);
+    if (!o.code && o.name) o.code = o.name;
     const miss = F.filter(f=>f[1].endsWith("*") && !o[f[0]]).map(f=>f[1].replace(" *",""));
     if (miss.length) { $("#serr").textContent = "Cần nhập: "+miss.join(", ")+"."; return; }
     if (phoneErr(o.phone)) { $("#serr").textContent = phoneErr(o.phone)+"."; return; }
