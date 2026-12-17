@@ -296,7 +296,7 @@ async function renderDelivery(){
   const sel = S._gsel = S._gsel || new Set();
   const q = (f.gq||"").toLowerCase();
   const pend = S.lines.filter(l => l.customer_status!=="Hủy PO" && !isStockCust(l.customer_id) &&
-    (f.gst==="all" ? dnRemain(l)>0 : gStat(l)===f.gst) &&
+    (f.gst==="all" ? dnRemain(l)>0 : f.gst==="wait2" ? ["Chờ giao","Đang chờ hàng về"].includes(gStat(l)) : gStat(l)===f.gst) &&
     (!f.gsale || l.sale_id===f.gsale) && (!f.gcust || String(l.customer_id)===f.gcust) &&
     (!q || [l.item_name,l.item_code,l.po_number,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(q))))
     .sort((a,b)=>(custOf(a.customer_id)?.code||"").localeCompare(custOf(b.customer_id)?.code||"") || (a.order_date||"").localeCompare(b.order_date||""));
@@ -307,7 +307,7 @@ async function renderDelivery(){
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="g_sale">${saleOptions(f.gsale)}</select></label>`:""}
       <label>Khách<select id="g_cust" data-search>${custOptions(f.gcust, viewAll()?f.gsale:S.me.id)}</select></label>
-      <label>Tình trạng<select id="g_st"><option value="all">Tất cả chưa giao</option>${GOODS_STATUS.map(x=>`<option ${f.gst===x?"selected":""}>${x}</option>`).join("")}</select></label>
+      <label>Tình trạng<select id="g_st"><option value="all">Tất cả chưa giao</option>${GOODS_STATUS.map(x=>`<option ${f.gst===x?"selected":""}>${x}</option>`).join("")}<option value="wait2" ${f.gst==="wait2"?"selected":""}>Chờ giao + Đang chờ hàng về</option></select></label>
       <label>Tìm<input id="g_q" value="${esc(f.gq||"")}" placeholder="tên hàng, mã, PO, NCC"></label>
       ${canEdit()?`<button class="b p" id="g_make" ${sel.size?"":"disabled"}>Tạo biên bản giao hàng (${sel.size} dòng)</button>`:""}
     </div>
