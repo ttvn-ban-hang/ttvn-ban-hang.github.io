@@ -626,7 +626,7 @@ function editLine(id, after){
     <div class="dh"><b>${id?"Sửa dòng hàng":"Thêm dòng hàng"}</b><button class="b" value="cancel">✕</button></div>
     <div class="db">
       ${LINE_FIELDS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="g">${fs.map(fieldHtml).join("")}</div></fieldset>`).join("")}
-      <datalist id="ncc_list">${(S.suppliers||[]).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>
+      <datalist id="ncc_list"><option value="Kho TM">Hàng tồn sẵn trong kho công ty</option><option value="Linh kiện">Hàng mua China (NCC Linh kiện)</option>${(S.suppliers||[]).filter(x=>!isKhoTM(x.code)&&!isLinhKien(x.code)).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>
       ${l.kho_ask?`<p class="tag bad" style="display:block;padding:8px 12px;border-radius:8px">Kho hỏi lại: ${esc(l.kho_note||"(không ghi chú)")}. Sửa xong bấm Lưu, phần mềm sẽ báo kho là đã sửa.</p>`:""}
       ${id?`<p class="muted">Thành tiền: <b>${num(l.amount)}</b> · Lãi gộp: <b>${num(grossProfit(l))}</b> · LN: <b>${pct(lnSell(l))}</b>${seeBuy()?` · LN theo giá mua: <b>${pct(lnBuy(l))}</b>`:""}</p>`:""}
       <div class="err" id="lerr"></div>
@@ -914,7 +914,7 @@ function importPO(){
       const C = [["name","Tên hàng",200,"t"],["code","Mã hàng",100,"t"],["unit","ĐVT",55,"t"],["qty","SL",60,"m"],["price","Giá bán",95,"m"],["cost_vn","Giá nhập VN",95,"m"],["cost_cn_ship","China có vc",95,"m"],["cost_cn_noship","China chưa vc",95,"m"],["supplier","NCC",110,"n"],["delivery","Giao dự kiến",130,"d"],["note","Ghi chú",120,"t"]];
       dlg.querySelector("#ti_out").innerHTML = `<p class="muted" style="margin-top:10px"><b>${items.length} dòng hàng.</b> Điền được luôn giá nhập, NCC, ngày giao (hoặc điền ở bước sau). Bỏ tích dòng không muốn nhập.</p>
         <div class="tw" style="max-height:52vh"><table><thead><tr><th></th>${C.map(c=>`<th>${c[1]}</th>`).join("")}</tr></thead><tbody>${items.map((x,i)=>`<tr data-i="${i}"><td><input type="checkbox" data-use checked></td>${C.map(([k,,w,t])=>`<td><input data-k="${k}" ${t==="m"?'type="text" inputmode="decimal" data-money':t==="d"?'type="date"':""} ${t==="n"?'list="ncc_list2"':""} value="${t==="m"?fmtMoney(x[k]):esc(x[k]??"")}" style="width:${w}px"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
-        <datalist id="ncc_list2">${(S.suppliers||[]).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>`;
+        <datalist id="ncc_list2"><option value="Kho TM">Hàng tồn sẵn trong kho công ty</option><option value="Linh kiện">Hàng mua China (NCC Linh kiện)</option>${(S.suppliers||[]).filter(x=>!isKhoTM(x.code)&&!isLinhKien(x.code)).map(x=>`<option value="${esc(x.code)}">${esc(x.name||"")}</option>`).join("")}</datalist>`;
       dlg.querySelector("#ti_file").disabled = true;
       const ok = dlg.querySelector("#ti_ok"); ok.textContent = "Tiếp tục: điền thông tin còn thiếu";
       ok.onclick = async () => {
