@@ -752,6 +752,8 @@ function renderCustomers(){
   if ($("#c_sale")) $("#c_sale").onchange = e => { S.filters.csale=e.target.value; renderCustomers(); };
   const q=$("#c_q"); q.oninput=()=>{ clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.cq=q.value; renderCustomers(); const n=$("#c_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
 }
+const normCode = t => (t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase().replace(/[^a-z0-9]/g,"");
+async function takenCodes(codes, exclude=null){ const { data, error } = await sb.rpc("customer_codes_taken", { p_codes:codes, p_exclude:exclude }); return error ? [] : (data||[]); }
 function editCustomer(id, onSaved){
   const c = id ? S.customers.find(x=>x.id===id) : { sale_id:S.me.id, pricing_type:"khong" };
   let dlg=$("#dlg");
@@ -794,6 +796,7 @@ function editCustomer(id, onSaved){
     const miss = [["code","Mã KH"],["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!o[k]).map(([,l])=>l);
     if (miss.length) { $("#cerr").textContent="Cần nhập: "+miss.join(", ")+"."; return; }
     if (phoneErr(o.phone)) { $("#cerr").textContent = phoneErr(o.phone)+"."; return; }
+    if (!id || o.code!==c.code) { const t = await takenCodes([o.code], id); if (t.length) { $("#cerr").textContent = `Mã KH "${t[0].code}" đã có, do ${t[0].sale} chăm sóc. Khách đã có sale chăm sóc thì không tạo lại; cần chuyển khách thì báo admin.`; return; } }
     const { data, error } = id ? await sb.from("customers").update(o).eq("id",id).select().single() : await sb.from("customers").insert(o).select().single();
     if (error) { $("#cerr").textContent = error.message.includes("duplicate")?"Mã khách này đã có.":error.message; return; }
     if (id) S.customers = S.customers.map(x=>x.id===id?data:x); else S.customers.push(data);
@@ -971,13 +974,18 @@ function importMaster(kind){
         if (miss.length) { bad.push(`dòng ${o._row} thiếu ${miss.join(", ")}`); return; }
         if (phoneErr(r.phone)) { bad.push(`dòng ${o._row}: ${phoneErr(r.phone)}`); return; }
         const key = r.code.toLowerCase(); if (have.has(key) || seen.has(key)) { dup.push(r.code); return; } seen.add(key);
+        r._k = key;
         if (kind==="cust") { r.sale_id = isAdmin() ? (d.querySelector("#ti_sale")?.value || S.me.id) : S.me.id; r.pricing_type = "khong"; }
         ok.push(r);
       });
+      const other = [];
+      if (kind==="cust" && ok.length) { const t = await takenCodes(ok.map(r=>r.code)); const tk = new Map(t.map(x=>[normCode(x.code), x.sale]));
+        for (let i=ok.length-1; i>=0; i--) { const sl = tk.get(normCode(ok[i].code)); if (sl) { other.push(`${ok[i].code} (${sl})`); ok.splice(i,1); } } }
+      ok.forEach(r=>delete r._k);
       let added = [];
       for (let i=0; i<ok.length; i+=200) { const { data, error } = await sb.from(M.table).insert(ok.slice(i,i+200)).select(); if (error) { d.querySelector("#ti_err").textContent = error.message; break; } added = added.concat(data); }
       if (kind==="cust") { S.customers = S.customers.concat(added).sort((a,b)=>a.code.localeCompare(b.code)); } else { S.suppliers = S.suppliers.concat(added).sort((a,b)=>a.code.localeCompare(b.code)); }
-      d.querySelector("#ti_out").innerHTML = `<p style="color:var(--ok)"><b>Đã nhập ${added.length} ${M.title}.</b></p>${dup.length?`<p class="muted">Bỏ qua ${dup.length} mã đã có: ${esc(dup.slice(0,15).join(", "))}${dup.length>15?"…":""}</p>`:""}${bad.length?`<p class="err">Bỏ qua ${bad.length} dòng thiếu thông tin bắt buộc: ${esc(bad.slice(0,15).join("; "))}${bad.length>15?"…":""}</p>`:""}`;
+      d.querySelector("#ti_out").innerHTML = `<p style="color:var(--ok)"><b>Đã nhập ${added.length} ${M.title}.</b></p>${other.length?`<p class="err">Bỏ qua ${other.length} khách đã có sale khác chăm sóc: ${esc(other.slice(0,15).join(", "))}${other.length>15?"…":""}. Cần chuyển khách thì báo admin.</p>`:""}${dup.length?`<p class="muted">Bỏ qua ${dup.length} mã đã có: ${esc(dup.slice(0,15).join(", "))}${dup.length>15?"…":""}</p>`:""}${bad.length?`<p class="err">Bỏ qua ${bad.length} dòng thiếu thông tin bắt buộc: ${esc(bad.slice(0,15).join("; "))}${bad.length>15?"…":""}</p>`:""}`;
       d.querySelector("#ti_ok").remove();
       d.addEventListener("close", () => (kind==="cust"?renderCustomers:renderSuppliers)(), { once:true });
     } });
