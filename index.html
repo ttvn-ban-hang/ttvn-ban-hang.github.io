@@ -738,7 +738,7 @@ function exportLines(){ downloadXlsx([["Đơn hàng", filteredLines().map(lineTo
 // ===== Khách hàng =====
 function renderCustomers(){
   const f=S.filters;
-  const list = S.customers.filter(c=>(!f.csale||c.sale_id===f.csale) && (!f.cq || (c.code+" "+(c.name||"")).toLowerCase().includes(f.cq.toLowerCase())));
+  const list = S.customers.filter(c=>(!f.csale||c.sale_id===f.csale) && (S.profile?.role!=="sale"||c.sale_id===S.me.id) && (!f.cq || (c.code+" "+(c.name||"")).toLowerCase().includes(f.cq.toLowerCase())));
   $("#main").innerHTML = `<div class="card">
     <div class="bar">
       ${viewAll()?`<label>Sale<select id="c_sale">${saleOptions(f.csale)}</select></label>`:""}
