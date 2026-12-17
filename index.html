@@ -2936,6 +2936,8 @@ async function importCommit(){
     out.insertAdjacentHTML("beforeend", "<p>Đang lưu khách hàng...</p>");
     const { data:existing, error:e1 } = await sb.from("customers").select("id,code").eq("sale_id", saleId); if (e1) throw e1;
     const idByCode = new Map(existing.map(c=>[c.code.toLowerCase(), c.id]));
+    // Khách đang thuộc sale khác mà admin vẫn tích: dòng hàng nhập cho sale này, khách giữ nguyên người chăm sóc
+    S.customers.filter(c=>!isStockCust(c.id)).forEach(c=>{ const k=c.code.trim().toLowerCase(); if (!idByCode.has(k)) idByCode.set(k, c.id); });
     const newCusts = custs.filter(c=>!idByCode.has(c.code.toLowerCase())).map(c=>({...c, sale_id:saleId}));
     for (let i=0;i<newCusts.length;i+=200) {
       const { data, error } = await sb.from("customers").insert(newCusts.slice(i,i+200)).select("id,code"); if (error) throw error;
