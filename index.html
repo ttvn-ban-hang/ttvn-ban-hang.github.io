@@ -449,7 +449,7 @@ function dnAltBody(n, H, st, QS){
   const pad = Math.max(0, 8 - L.length);
   const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td><td class="c">${esc(x.po)}</td><td class="c">${esc(x.item_code)}</td><td>${esc(x.item_name)}</td><td></td><td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td>${esc(x.note)}</td></tr>`).join("")
     + Array.from({length:pad},(_,i)=>`<tr><td class="c"><b>${L.length+i+1}</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
-  return `<div class="c" style="font-weight:bold;font-size:15px">${esc(n.to_name||"")}</div>${QS.dn_name2?`<div class="c" style="font-weight:bold;font-size:15px">${esc(QS.dn_name2)}</div>`:""}
+  return `${QS.dn_logo?`<img src="${QS.dn_logo}" style="position:absolute;left:0;top:0;max-width:42mm;max-height:20mm">`:""}<div class="c" style="font-weight:bold;font-size:15px">${esc(n.to_name||"")}</div>${QS.dn_name2?`<div class="c" style="font-weight:bold;font-size:15px">${esc(QS.dn_name2)}</div>`:""}
     <div class="c" style="margin-top:10px;font-size:13px"><b>${T.daddr} Địa chỉ giao hàng: ${esc(QS.dn_addr2||"")}</b></div>
     <div class="c" style="font-size:13px"><b>${esc(n.address||"")}</b></div>
     <div class="c" style="margin-top:12px;font-weight:bold">${T.title_kh}</div><div class="c" style="font-weight:bold">ĐƠN GIAO HÀNG</div>
@@ -469,7 +469,7 @@ function dnHtml(n){
     table{border-collapse:collapse;width:100%}.logo{max-width:120px;max-height:80px}.cn{font-weight:bold;font-size:15px}.inf{font-size:12.5px}
     h1{text-align:center;font-size:20px;margin:14px 0 4px}.c{text-align:center}.r{text-align:right}
     .items th,.items td{border:1px solid #000;padding:6px;vertical-align:middle}.items th{font-weight:bold;text-align:center}.items td{height:22px}
-    .sign td{text-align:center;vertical-align:top;font-weight:bold;width:33%}.t2{font-weight:bold;font-size:13px}.tools{position:fixed;top:8px;right:8px;font-family:sans-serif}.tools button{font-size:14px;padding:8px 14px;cursor:pointer}@media print{.tools{display:none}}`;
+    .sign td{text-align:center;vertical-align:top;font-weight:bold;width:33%}.t2{font-weight:bold;font-size:13px}.wrap{position:relative}.tools{position:fixed;top:8px;right:8px;font-family:sans-serif}.tools button{font-size:14px;padding:8px 14px;cursor:pointer}@media print{.tools{display:none}}`;
   const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td>${ttpc?`<td>${esc(x.item_code)}</td><td>${esc(x.item_name)}</td>`:`<td>${esc(x.item_name)}</td><td>${esc(x.item_code)}</td>`}<td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="c">${esc(x.po)}</td><td>${esc(x.note)}</td></tr>`).join("")
     + Array.from({length:pad},(_,i)=>`<tr><td class="c">${L.length+i+1}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
   const QS = custOf(n.customer_id)?.quote_style || {}, st = n.style ?? QS.dn ?? "";
@@ -837,11 +837,16 @@ function editCustomer(id, onSaved){
         <label>Ngôn ngữ thứ 2 của BBGH<select name="dn_lang">${QLANGS.map(([k,v])=>`<option value="${k}" ${(c.quote_style?.dn_lang||c.quote_style?.lang||"zh")===k?"selected":""}>Việt – ${v}</option>`).join("")}</select></label>
         <label style="grid-column:span 2">Tên khách bằng ngôn ngữ 2 (mẫu theo khách)<input name="dn_name2" value="${esc(c.quote_style?.dn_name2||"")}"></label>
         <label style="grid-column:span 2">Địa chỉ giao hàng bằng ngôn ngữ 2 (mẫu theo khách)<input name="dn_addr2" value="${esc(c.quote_style?.dn_addr2||"")}"></label>
+        <label style="grid-column:span 2">Logo khách (mẫu theo khách)<input type="file" accept="image/*" id="dn_logo_f"></label>
+        <div style="grid-column:span 2;display:flex;align-items:center;gap:8px"><img id="dn_logo_pv" src="${c.quote_style?.dn_logo||""}" style="max-height:40px;${c.quote_style?.dn_logo?"":"display:none"}"><button type="button" class="b" id="dn_logo_x" style="${c.quote_style?.dn_logo?"":"display:none"}">Bỏ logo</button></div>
       </div></div>
     <label style="grid-column:1/-1">Điều khoản mặc định khi báo giá cho khách này (để trống = điều khoản chuẩn của công ty; khách song ngữ thì dán điều khoản song ngữ vào đây)<textarea name="quote_terms" rows="4">${esc(c.quote_terms||"")}</textarea></label>
   </div><div class="err" id="cerr"></div></div>
   <div class="df"><button type="button" class="b p" id="csave">Lưu</button></div></form>`;
   dlg.showModal();
+  let dnLogo = c.quote_style?.dn_logo || "";
+  $("#dn_logo_f").onchange = e => { const f=e.target.files[0]; if (!f) return; const r=new FileReader(); r.onload=()=>{ const im=new Image(); im.onload=()=>{ const k=Math.min(1,300/Math.max(im.width,im.height)), cv=document.createElement("canvas"); cv.width=Math.round(im.width*k); cv.height=Math.round(im.height*k); cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height); dnLogo=cv.toDataURL("image/png"); $("#dn_logo_pv").src=dnLogo; $("#dn_logo_pv").style.display=""; $("#dn_logo_x").style.display=""; }; im.src=r.result; }; r.readAsDataURL(f); };
+  $("#dn_logo_x").onclick = () => { dnLogo=""; $("#dn_logo_pv").style.display="none"; $("#dn_logo_x").style.display="none"; $("#dn_logo_f").value=""; };
   $("#csave").onclick = async () => {
     const fd=new FormData($("#cf")), o={};
     ["code","short_code","name","address","contact","phone","pricing_type","payment_terms","delivery_method","note"].forEach(k=>o[k]=(fd.get(k)||"").trim()||null);
@@ -851,6 +856,7 @@ function editCustomer(id, onSaved){
     if (fd.get("qs_bi")) o.quote_style.lang = fd.get("qs_lang") || "zh";
     if (fd.get("dn_style")) { o.quote_style.dn = fd.get("dn_style"); o.quote_style.dn_lang = fd.get("dn_lang") || "zh"; }
     ["dn_name2","dn_addr2"].forEach(k => { const v=(fd.get(k)||"").trim(); if (v) o.quote_style[k]=v; });
+    if (dnLogo) o.quote_style.dn_logo = dnLogo;
     o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
     const miss = [["code","Mã KH"],["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!o[k]).map(([,l])=>l);
