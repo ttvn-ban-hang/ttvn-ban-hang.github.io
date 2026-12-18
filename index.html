@@ -361,6 +361,7 @@ function editDN(id, init){
     </div>
     <div class="tw" style="margin-top:10px"><table><thead><tr><th>TT</th><th>Mã hàng</th><th>Tên hàng hóa</th><th>ĐVT</th><th class="n">SL giao</th><th>Số PO</th><th>Ghi chú</th></tr></thead>
     <tbody>${n.lines.map((x,i)=>`<tr><td>${i+1}</td><td><input data-dl="${i}" data-k="item_code" value="${esc(x.item_code)}" style="width:110px"></td><td><input data-dl="${i}" data-k="item_name" value="${esc(x.item_name)}" style="width:300px"></td><td><input data-dl="${i}" data-k="unit" value="${esc(x.unit)}" style="width:60px"></td><td><input data-dl="${i}" data-k="qty" type="number" step="any" min="0" value="${x.qty}" style="width:80px" ${id?"disabled title=\"Muốn đổi số lượng: xóa biên bản rồi tạo lại\"":""}></td><td><input data-dl="${i}" data-k="po" value="${esc(x.po)}" style="width:110px"></td><td><input data-dl="${i}" data-k="note" value="${esc(x.note)}" style="width:120px"></td></tr>`).join("")}</tbody></table></div>
+    ${(()=>{ const st=custOf(n.customer_id)?.quote_style?.dn; return st?`<p style="color:var(--accent,#2563eb)">Khách này in theo mẫu riêng: <b>${esc((DN_STYLES.find(x=>x[0]===st)||[])[1]||"")}</b> (đổi trong thông tin khách hàng). Mã hàng = mã liệu của khách.</p>`:""; })()}
     <p class="muted">SL giao mặc định = số còn lại chưa giao. Giao thiếu thì sửa số nhỏ hơn; phần còn lại vẫn chờ giao lần sau. Dòng giao đủ sẽ tự điền ngày giao thực tế.</p><div class="err" id="dn_err"></div></div>
     <div class="df"><button type="button" class="b p" id="dn_ok">Lưu và in</button></div></form>`;
   dlg.onclose = () => { dlg.style.maxWidth=""; };
@@ -412,6 +413,53 @@ function printDN(id){
   const w = window.open("", "_blank"); if (!w) return toast("Trình duyệt chặn cửa sổ mới, chị cho phép pop-up nhé");
   w.document.write(dnHtml(n)); w.document.close();
 }
+// Mẫu BBGH riêng theo khách (customers.quote_style.dn = "gn" | "kh"; ngôn ngữ 2 = quote_style.lang)
+const DN_STYLES = [["","Mẫu chuẩn của công ty"],["gn","Biên bản giao nhận song ngữ (bên bán / bên mua)"],["kh","Đơn giao hàng theo mẫu khách (tên khách in trên đầu)"]];
+const DN_ADDR = "Số 11 ngách 68 ngõ 467 Lĩnh Nam, phường Vĩnh Hưng, thành phố Hà Nội";
+const DNL = {
+  zh:{title_gn:"送货单",d:"日",m:"月",y:"年",seller:"送货单位",buyer:"购买单位",addr:"地址",stt:"序号",code:"料号",name:"品名",qty:"数量",unit:"单位",po:"订单号",total:"总共",sb:"买货单位盖章+签字",ss:"卖货单位盖章+签字",
+      daddr:"送货地址",title_kh:"送货单",sup:"供应商",supaddr:"供应商地址",ddate:"送货日期",dno:"送货单号",spec:"规格",dqty:"交货数量",note:"备注",rcv:"收货单位（盖章）：经手人：",snd:"送货单位（盖章）：经手人："},
+  en:{title_gn:"DELIVERY NOTE",d:"Day",m:"Month",y:"Year",seller:"Seller",buyer:"Buyer",addr:"Address",stt:"No.",code:"Material code",name:"Description",qty:"Quantity",unit:"Unit",po:"PO No.",total:"TOTAL",sb:"Buyer (stamp + signature)",ss:"Seller (stamp + signature)",
+      daddr:"Delivery address",title_kh:"DELIVERY NOTE",sup:"Supplier",supaddr:"Supplier address",ddate:"Delivery date",dno:"Delivery No.",spec:"Specification",dqty:"Delivered qty",note:"Remarks",rcv:"Receiver (stamp, signature)",snd:"Deliverer (stamp, signature)"},
+  ko:{title_gn:"납품서",d:"일",m:"월",y:"년",seller:"공급자",buyer:"구매자",addr:"주소",stt:"번호",code:"품번",name:"품명",qty:"수량",unit:"단위",po:"PO 번호",total:"합계",sb:"구매자 (직인+서명)",ss:"공급자 (직인+서명)",
+      daddr:"납품 주소",title_kh:"납품서",sup:"공급업체",supaddr:"공급업체 주소",ddate:"납품일",dno:"납품서 번호",spec:"규격",dqty:"납품 수량",note:"비고",rcv:"수령자 (직인, 서명)",snd:"납품자 (직인, 서명)"},
+  ja:{title_gn:"納品書",d:"日",m:"月",y:"年",seller:"納入者",buyer:"購入者",addr:"住所",stt:"番号",code:"品番",name:"品名",qty:"数量",unit:"単位",po:"注文番号",total:"合計",sb:"購入者（捺印+署名）",ss:"納入者（捺印+署名）",
+      daddr:"納品先住所",title_kh:"納品書",sup:"仕入先",supaddr:"仕入先住所",ddate:"納品日",dno:"納品書番号",spec:"仕様",dqty:"納品数量",note:"備考",rcv:"受領者（捺印、署名）",snd:"納入者（捺印、署名）"}
+};
+function dnAltBody(n, H, st, QS){
+  const T = DNL[QS.dn_lang || QS.lang || "zh"] || DNL.zh, L = n.lines||[];
+  const [y,m,d] = (n.note_date||today()).split("-");
+  const sum = L.reduce((a,x)=>a+n0(x.qty),0);
+  const t2 = s => `<div class="t2">${s}</div>`;
+  if (st === "gn") {
+    const pad = Math.max(0, 13 - L.length), all = [...L, ...Array.from({length:pad},()=>null)];
+    // gộp ô Số PO khi nhiều dòng liền nhau cùng PO
+    const span = all.map(()=>1);
+    for (let i=0;i<all.length;i++){ if (!all[i]||!all[i].po) continue; let j=i+1; while (j<all.length && all[j] && all[j].po===all[i].po) { span[j]=0; j++; } span[i]=j-i; i=j-1; }
+    const rows = all.map((x,i)=>`<tr><td class="c">${i+1}</td><td class="c">${x?esc(x.item_code):""}</td><td>${x?esc(x.item_name):""}</td><td class="c">${x?num(x.qty):""}</td><td class="c">${x?esc(x.unit):""}</td>${span[i]?`<td class="c" ${span[i]>1?`rowspan="${span[i]}"`:""}>${x?esc(x.po):""}</td>`:""}</tr>`).join("");
+    return `<h1 style="font-size:26px;margin:6px 0 0">BIÊN BẢN GIAO NHẬN</h1><div class="c" style="font-size:24px;font-weight:bold">${T.title_gn}</div>
+      <div class="c" style="margin:6px 0 10px">Ngày${T.d} ${d} &nbsp;tháng${T.m} ${m} &nbsp;năm${T.y} ${y}${n.note_no?` &nbsp;·&nbsp; Số: ${esc(n.note_no)}`:""}</div>
+      <table style="line-height:1.3"><tr><td style="width:105px;vertical-align:top"><b>Đơn vị bán hàng</b>${t2(T.seller)}</td><td style="vertical-align:top">${H.name}</td></tr>
+      <tr><td style="vertical-align:top;padding-top:8px"><b>Đơn vị mua hàng</b>${t2(`<b>${T.buyer}</b>`)}</td><td style="vertical-align:top;padding-top:8px">${esc(n.to_name||"")}</td></tr></table>
+      <div style="margin:8px 0">Địa chỉ/${T.addr}: ${esc(n.address||"")}</div>
+      <table class="items"><thead><tr><th style="width:60px">STT${t2(T.stt)}</th><th style="width:95px">Mã liệu${t2(T.code)}</th><th>Tên hàng hóa${t2(T.name)}</th><th style="width:60px">Số lượng${t2(T.qty)}</th><th style="width:50px">ĐVT${t2(T.unit)}</th><th style="width:125px">Số PO${t2(T.po)}</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr><td colspan="3" class="c"><b>TOTAL ${T.total}</b></td><td class="c"><b>${num(sum)}</b></td><td></td><td></td></tr></tfoot></table>
+      <table class="sign" style="margin-top:60px"><tr><td style="width:50%">Đơn Vị Mua Hàng${t2(T.sb)}</td><td style="width:50%">Đơn Vị Bán Hàng${t2(T.ss)}</td></tr><tr><td style="padding-top:90px"></td><td></td></tr></table>`;
+  }
+  const pad = Math.max(0, 8 - L.length);
+  const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td><td class="c">${esc(x.po)}</td><td class="c">${esc(x.item_code)}</td><td>${esc(x.item_name)}</td><td></td><td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td>${esc(x.note)}</td></tr>`).join("")
+    + Array.from({length:pad},(_,i)=>`<tr><td class="c"><b>${L.length+i+1}</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
+  return `<div class="c" style="font-weight:bold;font-size:15px">${esc(n.to_name||"")}</div>${QS.dn_name2?`<div class="c" style="font-weight:bold;font-size:15px">${esc(QS.dn_name2)}</div>`:""}
+    <div class="c" style="margin-top:10px;font-size:13px"><b>${T.daddr} Địa chỉ giao hàng: ${esc(QS.dn_addr2||"")}</b></div>
+    <div class="c" style="font-size:13px"><b>${esc(n.address||"")}</b></div>
+    <div class="c" style="margin-top:12px;font-weight:bold">${T.title_kh}</div><div class="c" style="font-weight:bold">ĐƠN GIAO HÀNG</div>
+    <table class="items" style="margin-top:4px"><tr><td colspan="8"><b>${T.sup} Nhà cung ứng: ${H.name}</b></td></tr>
+      <tr><td colspan="8"><b>${T.supaddr} Địa chỉ : ${DN_ADDR}</b></td></tr>
+      <tr><td colspan="4" style="border-right:0;height:30px"><b>${T.ddate} Ngày giao : ${d}/${m}/${y}</b></td><td colspan="4" style="border-left:0"><b>${T.dno} Mã đơn: ${esc(n.note_no||"")}</b></td></tr>
+      <tr><th style="width:40px">${T.stt}<br>STT</th><th style="width:95px">${T.po}<br>Số PO</th><th style="width:85px">${T.code}<br>Mã liệu</th><th>${T.name}<br>Tên hàng</th><th style="width:75px">${T.spec}<br>Quy cách</th><th style="width:50px">${T.unit}<br>Đơn vị</th><th style="width:70px">${T.dqty}<br>Số lượng</th><th style="width:60px">${T.note}<br>Ghi chú</th></tr>
+      ${rows}</table>
+    <table class="sign" style="margin-top:20px"><tr><td style="width:50%">${T.rcv}<br>Bên nhận (ký tên, đóng dấu)</td><td style="width:50%">${T.snd}<br>Bên giao (ký tên, đóng dấu)</td></tr><tr><td style="padding-top:90px"></td><td></td></tr></table>`;
+}
 function dnHtml(n){
   const H = DN_HEAD[n.entity] || DN_HEAD["TT vina"], base = location.href.replace(/[^/]*$/,"");
   const [y,m,d] = (n.note_date||today()).split("-");
@@ -421,10 +469,11 @@ function dnHtml(n){
     table{border-collapse:collapse;width:100%}.logo{max-width:120px;max-height:80px}.cn{font-weight:bold;font-size:15px}.inf{font-size:12.5px}
     h1{text-align:center;font-size:20px;margin:14px 0 4px}.c{text-align:center}.r{text-align:right}
     .items th,.items td{border:1px solid #000;padding:6px;vertical-align:middle}.items th{font-weight:bold;text-align:center}.items td{height:22px}
-    .sign td{text-align:center;vertical-align:top;font-weight:bold;width:33%}.tools{position:fixed;top:8px;right:8px;font-family:sans-serif}.tools button{font-size:14px;padding:8px 14px;cursor:pointer}@media print{.tools{display:none}}`;
+    .sign td{text-align:center;vertical-align:top;font-weight:bold;width:33%}.t2{font-weight:bold;font-size:13px}.tools{position:fixed;top:8px;right:8px;font-family:sans-serif}.tools button{font-size:14px;padding:8px 14px;cursor:pointer}@media print{.tools{display:none}}`;
   const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td>${ttpc?`<td>${esc(x.item_code)}</td><td>${esc(x.item_name)}</td>`:`<td>${esc(x.item_name)}</td><td>${esc(x.item_code)}</td>`}<td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="c">${esc(x.po)}</td><td>${esc(x.note)}</td></tr>`).join("")
     + Array.from({length:pad},(_,i)=>`<tr><td class="c">${L.length+i+1}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
-  const body = ttpc ? `
+  const QS = custOf(n.customer_id)?.quote_style || {}, st = n.style ?? QS.dn ?? "";
+  const body = (st==="gn"||st==="kh") ? dnAltBody(n, H, st, QS) : ttpc ? `
     <table style="border:1px solid #000"><tr><td style="width:110px;padding:6px" class="c"><img class="logo" src="${base}${H.logo}"></td>
       <td style="padding:6px"><div class="cn">${H.name}</div>${H.info.map(t=>`<div class="inf">${t}</div>`).join("")}</td>
       <td style="width:150px;padding:6px;vertical-align:top" class="c"><b>Mẫu số 02- VT</b><div style="font-size:11px;margin-top:8px">(Ban hành theo Thông tư số 133/2016/TT-BTC ngày 26 tháng 08 năm 2016 của BTC)</div></td></tr></table>
@@ -782,6 +831,13 @@ function editCustomer(id, onSaved){
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_code_note" ${c.quote_style?.code_note?"checked":""}> Mã hàng khách in ở cột Ghi chú</label>
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="qs_disc" ${c.quote_style?.disc?"checked":""}> 2 cột đơn giá trước / sau giảm</label>
       </div></div>
+    <div style="grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px"><b>Mẫu in biên bản giao hàng riêng của khách</b> 
+      <div class="g" style="margin-top:6px">
+        <label style="grid-column:span 2">Mẫu BBGH<select name="dn_style">${DN_STYLES.map(([k,v])=>`<option value="${k}" ${(c.quote_style?.dn||"")===k?"selected":""}>${v}</option>`).join("")}</select></label>
+        <label>Ngôn ngữ thứ 2 của BBGH<select name="dn_lang">${QLANGS.map(([k,v])=>`<option value="${k}" ${(c.quote_style?.dn_lang||c.quote_style?.lang||"zh")===k?"selected":""}>Việt – ${v}</option>`).join("")}</select></label>
+        <label style="grid-column:span 2">Tên khách bằng ngôn ngữ 2 (mẫu theo khách)<input name="dn_name2" value="${esc(c.quote_style?.dn_name2||"")}"></label>
+        <label style="grid-column:span 2">Địa chỉ giao hàng bằng ngôn ngữ 2 (mẫu theo khách)<input name="dn_addr2" value="${esc(c.quote_style?.dn_addr2||"")}"></label>
+      </div></div>
     <label style="grid-column:1/-1">Điều khoản mặc định khi báo giá cho khách này (để trống = điều khoản chuẩn của công ty; khách song ngữ thì dán điều khoản song ngữ vào đây)<textarea name="quote_terms" rows="4">${esc(c.quote_terms||"")}</textarea></label>
   </div><div class="err" id="cerr"></div></div>
   <div class="df"><button type="button" class="b p" id="csave">Lưu</button></div></form>`;
@@ -793,6 +849,8 @@ function editCustomer(id, onSaved){
     o.quote_terms = (fd.get("quote_terms")||"").trim() || null;
     o.quote_style = Object.fromEntries(["code_note","disc"].filter(k=>fd.get("qs_"+k)).map(k=>[k,true]));
     if (fd.get("qs_bi")) o.quote_style.lang = fd.get("qs_lang") || "zh";
+    if (fd.get("dn_style")) { o.quote_style.dn = fd.get("dn_style"); o.quote_style.dn_lang = fd.get("dn_lang") || "zh"; }
+    ["dn_name2","dn_addr2"].forEach(k => { const v=(fd.get(k)||"").trim(); if (v) o.quote_style[k]=v; });
     o.pricing_percent = fd.get("pricing_percent")===""?null:Number(fd.get("pricing_percent"));
     if (isAdmin()) o.sale_id = fd.get("sale_id"); else if (!id) o.sale_id = S.me.id;
     const miss = [["code","Mã KH"],["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!o[k]).map(([,l])=>l);
