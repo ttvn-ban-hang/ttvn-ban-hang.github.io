@@ -735,6 +735,7 @@ function editLine(id, after){
         if (!(v("unit")||"").trim()) need.push(["unit","ĐVT"]);
         if (!(n0(v("qty"))>0)) need.push(["qty","Số lượng"]);
         if (!stock && !(n0(v("price"))>0)) need.push(["price","Giá bán"]);
+        FEE3.forEach(([k,t]) => { if ((k==="pct_internal"||!stock) && blank(v(k))) need.push([k,t+" (không có thì ghi 0)"]); });
         const cm = custMissing(o.customer_id); if (cm.length) need.push(["customer_id",`Thông tin khách hàng còn thiếu ${cm.join(", ")} (vào mục Khách hàng › Sửa để điền rồi lưu lại dòng này)`]);
       }
       if (need.length) {
@@ -1010,9 +1011,10 @@ function importPO(){
           const v = k => tr.querySelector(`[data-k="${k}"]`).value, m = k => parseMoney(v(k));
           const name = v("name").trim(); if (!name) return;
           const vn = n0(m("cost_vn")), cs = n0(m("cost_cn_ship")), cn = n0(m("cost_cn_noship"));
+          const amt0 = Math.round(n0(m("price"))*(m("qty")||1)), cc = custOf(cust), kp = cc?.pricing_type==="chiet_khau" ? n0(cc.pricing_percent) : 0;
           rows.push({ sale_id: isAdmin() ? (custOf(cust)?.sale_id || S.me.id) : S.me.id, customer_id:cust, order_date:od, item_name:name, invoice_name:name, item_code:v("code").trim()||null, unit:v("unit").trim()||null,
             qty:m("qty")||1, price:m("price")||0, _src: vn ? "VN" : (cs||cn) ? "China" : "", _buy: vn || cn || cs || null, _cnKey: (!vn && !cn && cs) ? "cost_cn_ship" : null, cost_cn_ship: (cn && cs) ? cs : null, supplier_name:v("supplier").trim()||null,
-            delivery_planned:v("delivery")||null, note:v("note").trim()||null, po_number:po, invoice_entity:ent, goods_status:"Đang chờ hàng về", customer_status:po?"Đã có PO":null, source:"po-import" });
+            delivery_planned:v("delivery")||null, note:v("note").trim()||null, po_number:po, invoice_entity:ent, goods_status:"Đang chờ hàng về", customer_status:po?"Đã có PO":null, source:"po-import", pct_internal:Math.round(amt0*0.02), pct_customer:Math.round(amt0*kp/100), send_price:0 });
         });
         if (!rows.length) { err.textContent = "Chưa chọn dòng nào."; return; }
         orderFillDialog({ title:"Nhập PO: điền đủ thông tin trước khi lưu", rows,
@@ -1506,6 +1508,8 @@ async function copyQuote(id, fresh){
 // Miễn: Hủy PO; khách Tồn kho không cần phần giao/thanh toán/bên xuất; NCC Kho TM không cần hình thức TT NCC và đầu vào
 // Từ 01/01/2027 (người dùng chốt 19/12): đơn hàng phải đủ thông tin khách + ĐVT, SL, giá bán; BBGH phải đủ Kính gửi, địa chỉ, người nhận, ĐT
 const STRICT_FROM = "2027-01-01";
+const blank = x => x===null || x===undefined || x==="";
+const FEE3 = [["pct_internal","% nội bộ"],["pct_customer","% khách hàng"],["send_price","GG"]];
 const strictDate = d => (d||"") >= STRICT_FROM;
 function custMissing(cid){ const c = custOf(cid); if (!c || isStockCust(cid)) return []; return [["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!(c[k]||"").trim()).map(([,t])=>t); }
 function lineMissing(l){
@@ -1525,6 +1529,7 @@ function lineMissing(l){
     if (!(n0(l.qty)>0)) m.push(["qty","Số lượng"]);
     if (!stock && !(n0(l.price)>0)) m.push(["price","Giá bán"]);
     const cm = custMissing(l.customer_id); if (cm.length) m.push(["customer_id","Thông tin khách ("+cm.join(", ")+")"]);
+    FEE3.forEach(([k,t]) => { if ((k==="pct_internal"||!stock) && blank(l[k])) m.push([k,t+" (không có thì ghi 0)"]); });
   }
   return m;
 }
@@ -1579,7 +1584,7 @@ function convertQuote(id){
     const fin = x => r => { const qty=n0(r.qty), amt=Math.round(n0(x.price)*qty); return Object.assign(r, {
       cost_ship_cn:x.ship_cn?Math.round(x.ship_cn*qty):null, cost_ship_vn:x.ship_vn?Math.round(x.ship_vn*qty):null, cost_customs:(n0(x.customs)+qTax(x))?Math.round((n0(x.customs)+qTax(x))*qty):null,
       cost_input:Math.round(qCpIn(x)*qty + n0(x.inv_fee)), pct_internal:Math.round(amt*(x.nb_rate===null||x.nb_rate===""||x.nb_rate===undefined?2:n0(x.nb_rate))/100),
-      pct_customer:x.kh_rate?Math.round(amt*n0(x.kh_rate)/100):null, send_price:x.send?Math.round(x.send*qty):null }); };
+      pct_customer:x.kh_rate?Math.round(amt*n0(x.kh_rate)/100):0, send_price:x.send?Math.round(x.send*qty):0 }); };
     const rows = lines.map(x => ({
       sale_id:q.sale_id, customer_id:q.customer_id, item_name:x.name.trim(), item_code:x.code||null, invoice_name:x.name.trim(), unit:x.unit||null, qty:n0(x.qty), price:n0(x.price),
       _buy:n0(x.buy)||null, _src: (isLinhKien(x.supplier) || n0(x.ship_cn)) ? "China" : "", _fin: fin(x),
@@ -2527,6 +2532,7 @@ function drawGroupedBars(el, labels, groups, mat){
 // ===== Tính % / GG =====
 function ckSuggest(l){
   if (n0(l.pct_customer) || n0(l.send_price)) return n0(l.pct_customer) + n0(l.send_price);
+  if (strictDate(l.order_date) && (!blank(l.pct_customer) || !blank(l.send_price))) return 0; // từ 2027: ghi 0 = khách không có %/GG
   const c = custOf(l.customer_id);
   if (c?.pricing_type==="chiet_khau" && c.pricing_percent) return Math.round(n0(l.amount)*c.pricing_percent/100);
   return 0;
