@@ -373,6 +373,9 @@ function editDN(id, init){
     const lines = n.lines.filter(x => n0(x.qty) > 0);
     if (!lines.length) { $("#dn_err").textContent = "Chưa có dòng nào có số lượng giao."; return; }
     const d = $("#dn_date").value; if (!d) { $("#dn_err").textContent = "Nhập ngày giao."; return; }
+    if (strictDate(d)) { const miss = [["dn_to","Kính gửi"],["dn_addr","Địa chỉ"],["dn_recv","Người nhận"],["dn_phone","Điện thoại"]].filter(([k]) => !$("#"+k).value.trim());
+      ["dn_to","dn_addr","dn_recv","dn_phone"].forEach(k => $("#"+k).style.borderColor = miss.some(m=>m[0]===k) ? "var(--bad)" : "");
+      if (miss.length) { $("#dn_err").textContent = "Còn thiếu: " + miss.map(m=>m[1]).join(", ") + "."; return; } }
     if (!id) { const over = lines.find(x => { const l = S.lines.find(o=>o.id===x.line_id); return l && n0(x.qty) > dnRemain(l); }); if (over) { $("#dn_err").textContent = `Dòng "${over.item_name}" giao nhiều hơn số còn lại chưa giao.`; return; } }
     const row = { entity:$("#dn_ent").value, note_date:d, note_no:$("#dn_no").value.trim()||null, to_name:$("#dn_to").value.trim(), address:$("#dn_addr").value.trim(), receiver:$("#dn_recv").value.trim(), phone:$("#dn_phone").value.trim(), warehouse:$("#dn_wh").value.trim(), content:$("#dn_content").value.trim(), deliverer:$("#dn_deliv").value.trim(), preparer:$("#dn_prep").value.trim(), lines };
     $("#dn_ok").disabled = true;
@@ -728,9 +731,15 @@ function editLine(id, after){
       if (!stock) { if (!v("shipping_method")) need.push(["shipping_method","Hình thức vc"]); if (!v("goods_status")) need.push(["goods_status","Tình trạng hàng hóa"]); if (!v("payment_method")) need.push(["payment_method","Hình thức thanh toán"]); }
       if (!v("supplier_name")) need.push(["supplier_name","Tên NCC"]);
       if (!khoTM) { if (!v("supplier_payment_method")) need.push(["supplier_payment_method","Hình thức TT (NCC)"]); if (!v("input_invoice")) need.push(["input_invoice","Đầu vào hóa đơn"]); }
+      if (strictDate(v("order_date"))) {
+        if (!(v("unit")||"").trim()) need.push(["unit","ĐVT"]);
+        if (!(n0(v("qty"))>0)) need.push(["qty","Số lượng"]);
+        if (!stock && !(n0(v("price"))>0)) need.push(["price","Giá bán"]);
+        const cm = custMissing(o.customer_id); if (cm.length) need.push(["customer_id",`Thông tin khách hàng còn thiếu ${cm.join(", ")} (vào mục Khách hàng › Sửa để điền rồi lưu lại dòng này)`]);
+      }
       if (need.length) {
         $("#lerr").textContent = "Còn thiếu ô bắt buộc: " + need.map(x=>x[1]).join(", ") + ".";
-        need.forEach(([k]) => { const e = $(`#lf [name=${k}]`); if (e) e.style.borderColor = "var(--bad)"; });
+        need.forEach(([k]) => { const e = $(`#lf [name=${k}]`); if (e) { e.style.borderColor = "var(--bad)"; const p = e.previousElementSibling?.previousElementSibling; if (e.dataset.sx && p?.classList.contains("sx")) p.style.borderColor = "var(--bad)"; } });
         const e0 = $(`#lf [name=${need[0][0]}]`); if (e0) { e0.scrollIntoView({block:"center"}); e0.focus(); }
         return;
       }
@@ -1495,6 +1504,10 @@ async function copyQuote(id, fresh){
 }
 // ===== Ô bắt buộc của dòng hàng (dùng chung: lọc Thiếu thông tin, bảng điền trước khi tạo đơn) =====
 // Miễn: Hủy PO; khách Tồn kho không cần phần giao/thanh toán/bên xuất; NCC Kho TM không cần hình thức TT NCC và đầu vào
+// Từ 01/01/2027 (người dùng chốt 19/12): đơn hàng phải đủ thông tin khách + ĐVT, SL, giá bán; BBGH phải đủ Kính gửi, địa chỉ, người nhận, ĐT
+const STRICT_FROM = "2027-01-01";
+const strictDate = d => (d||"") >= STRICT_FROM;
+function custMissing(cid){ const c = custOf(cid); if (!c || isStockCust(cid)) return []; return [["name","Tên khách hàng"],["address","Địa chỉ"],["contact","Người phụ trách"],["phone","SĐT"]].filter(([k])=>!(c[k]||"").trim()).map(([,t])=>t); }
 function lineMissing(l){
   if (l.customer_status==="Hủy PO") return [];
   const stock = isStockCust(l.customer_id), khoTM = isKhoTM(l.supplier_name), m = [];
@@ -1506,6 +1519,12 @@ function lineMissing(l){
     if (!l.shipping_method) m.push(["shipping_method","Hình thức vc"]);
     if (!l.goods_status) m.push(["goods_status","Tình trạng hàng"]);
     if (!l.payment_method) m.push(["payment_method","Hình thức TT khách"]);
+  }
+  if (strictDate(l.order_date)) {
+    if (!(l.unit||"").trim()) m.push(["unit","ĐVT"]);
+    if (!(n0(l.qty)>0)) m.push(["qty","Số lượng"]);
+    if (!stock && !(n0(l.price)>0)) m.push(["price","Giá bán"]);
+    const cm = custMissing(l.customer_id); if (cm.length) m.push(["customer_id","Thông tin khách ("+cm.join(", ")+")"]);
   }
   return m;
 }
@@ -1535,11 +1554,12 @@ function orderFillDialog({ title, top="", info="", rows, onCreate, pick=false })
     tr.querySelectorAll("[data-k]").forEach(e => { const k = e.dataset.k; r[k] = (k==="_buy"||k==="qty") ? parseMoney(e.value) : (e.value.trim()||null); });
     r.no_invoice = r.invoice_mode==="Không lấy HĐ";
     if (r._src==="VN") { r.cost_vn = r._buy; r.cost_cn_noship = null; r.cost_cn_ship = null; } else if (r._src==="China") { r.cost_vn = null; if (r._cnKey==="cost_cn_ship") { r.cost_cn_ship = r._buy; r.cost_cn_noship = null; } else r.cost_cn_noship = r._buy; } else { r.cost_vn = r.cost_cn_noship = r.cost_cn_ship = null; } });
-  const check = () => { read(); let n = 0; const on = rows.filter(r=>r._on);
+  const check = () => { read(); let n = 0; const on = rows.filter(r=>r._on), ext = new Set();
     dlg.querySelectorAll("tr[data-r]").forEach(tr => { const r = rows[+tr.dataset.r], miss = new Set(r._on ? lineMissing(r).map(x=>x[0]) : []); if (r._on && !r._src) miss.add("_src"); if (r._on && !(r.qty>0)) miss.add("qty");
-      tr.querySelectorAll("[data-k]").forEach(e => { const bad = miss.has(e.dataset.k); e.style.borderColor = bad ? "var(--bad)" : ""; e.style.background = bad ? "#fff1f1" : ""; }); n += miss.size; });
+      tr.querySelectorAll("[data-k]").forEach(e => { const bad = miss.has(e.dataset.k); e.style.borderColor = bad ? "var(--bad)" : ""; e.style.background = bad ? "#fff1f1" : ""; }); n += miss.size;
+      if (r._on) lineMissing(r).forEach(([k,t]) => { if (!tr.querySelector(`[data-k="${k}"]`)) ext.add(t); }); });
     const pk = pick ? `Khách chốt <b>${on.length}/${rows.length}</b> mã. ` : "";
-    $("#fl_cnt").innerHTML = !on.length ? `<span class="err">Chưa tích mã nào khách chốt</span>` : n ? `${pk}<span class="err">Còn ${n} ô thiếu</span>` : `${pk}<span style="color:var(--ok)">✓ Đủ thông tin ${on.length} dòng</span>`;
+    $("#fl_cnt").innerHTML = !on.length ? `<span class="err">Chưa tích mã nào khách chốt</span>` : n ? `${pk}<span class="err">Còn ${n} ô thiếu${ext.size?` (ngoài bảng: ${[...ext].join("; ")} — sửa ở báo giá / mục Khách hàng)`:""}</span>` : `${pk}<span style="color:var(--ok)">✓ Đủ thông tin ${on.length} dòng</span>`;
     $("#fl_go").disabled = n>0 || !on.length; return n || !on.length; };
   if (pick) { dlg.querySelector("table.fill").addEventListener("change", e => { if (e.target.dataset.pick!==undefined) { const all = dlg.querySelectorAll("[data-pick]"); $("#fl_pickall").checked = [...all].every(x=>x.checked); check(); } });
     $("#fl_pickall").onchange = e => { dlg.querySelectorAll("[data-pick]").forEach(x => x.checked = e.target.checked); check(); }; }
