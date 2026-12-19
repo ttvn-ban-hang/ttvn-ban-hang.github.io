@@ -863,6 +863,10 @@ function editCustomer(id, onSaved){
     if (miss.length) { $("#cerr").textContent="Cần nhập: "+miss.join(", ")+"."; return; }
     if (phoneErr(o.phone)) { $("#cerr").textContent = phoneErr(o.phone)+"."; return; }
     if (!id || o.code!==c.code) { const t = await takenCodes([o.code], id); if (t.length) { $("#cerr").textContent = `Mã KH "${t[0].code}" đã có, do ${t[0].sale} chăm sóc. Khách đã có sale chăm sóc thì không tạo lại; cần chuyển khách thì báo admin.`; return; } }
+    if (!id || o.name!==c.name) {
+      const { data:dup } = await sb.rpc("customer_name_dups", { p_name:o.name, p_tax:c.tax_code||null, p_exclude:id });
+      if (dup?.length && !confirm(`Cảnh báo: công ty này đã có trong danh sách khách (trùng ${dup[0].why}):\n\n${dup.map(d=>`• ${d.code} — sale ${d.sale}${d.contact?`, người mua: ${d.contact}`:""}`).join("\n")}\n\nNếu đây là NGƯỜI MUA KHÁC của cùng công ty: bấm OK để vẫn lưu (nên đặt chung Tên viết tắt để số báo giá chạy chung).\nNếu là cùng một người mua: bấm Hủy và hỏi sale đang chăm sóc khách đó.`)) return;
+    }
     const { data, error } = id ? await sb.from("customers").update(o).eq("id",id).select().single() : await sb.from("customers").insert(o).select().single();
     if (error) { $("#cerr").textContent = error.message.includes("duplicate")?"Mã khách này đã có.":error.message; return; }
     if (id) S.customers = S.customers.map(x=>x.id===id?data:x); else S.customers.push(data);
