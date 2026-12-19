@@ -355,7 +355,7 @@ function editDN(id, init){
       <label>Người nhận<input id="dn_recv" value="${v("receiver")}"></label>
       <label>Điện thoại<input id="dn_phone" value="${v("phone")}"></label>
       <input type="hidden" id="dn_wh" value="${v("warehouse")}">
-      <label>Nội dung (mẫu TTPC)<input id="dn_content" value="${v("content")}"></label>
+      <input type="hidden" id="dn_content" value="${v("content")}">
       <label>Người giao hàng<input id="dn_deliv" value="${v("deliverer")}"></label>
       <label>Người lập phiếu<input id="dn_prep" value="${v("preparer")}"></label>
     </div>
@@ -479,7 +479,7 @@ function dnHtml(n){
       <td style="width:150px;padding:6px;vertical-align:top" class="c"><b>Mẫu số 02- VT</b><div style="font-size:11px;margin-top:8px">(Ban hành theo Thông tư số 133/2016/TT-BTC ngày 26 tháng 08 năm 2016 của BTC)</div></td></tr></table>
     <h1>PHIẾU XUẤT KHO KIÊM BIÊN BẢN GIAO HÀNG</h1>
     <div class="c"><i>Ngày ${d} tháng ${m} năm ${y}</i></div><div class="c"><b>Số: ${esc(n.note_no||"")}</b></div>
-    <div style="margin-top:12px;line-height:1.6"><b>Bên nhận hàng: ${esc(n.to_name||"")}</b><br><b>Địa chỉ: ${esc(n.address||"")}</b><br><b>Người nhận: ${esc(n.receiver||"")}${n.phone?" - ĐT: "+esc(n.phone):""}</b><br><b>Nội dung : ${esc(n.content||"")}</b></div>
+    <div style="margin-top:12px;line-height:1.6"><b>Bên nhận hàng: ${esc(n.to_name||"")}</b><br><b>Địa chỉ: ${esc(n.address||"")}</b><br><b>Người nhận: ${esc(n.receiver||"")}${n.phone?" - ĐT: "+esc(n.phone):""}</b></div>
     <table class="items" style="margin-top:10px"><thead><tr><th style="width:34px">TT</th><th style="width:90px">Mã hàng hóa</th><th>Tên hàng hóa</th><th style="width:60px">Đơn vị tính</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:100px">Ghi chú</th></tr></thead>
     <tbody>${rows}</tbody><tfoot><tr><td colspan="4" class="c"><b>TỔNG</b></td><td class="c"><b>${num(L.reduce((a,x)=>a+n0(x.qty),0))}</b></td><td></td><td></td></tr></tfoot></table>
     <table class="sign" style="margin-top:16px"><tr><td>Người giao hàng<br><i style="font-weight:normal">(Ký, họ tên)</i></td><td>Người lập phiếu<br><i style="font-weight:normal">(Ký, họ tên)</i></td><td>Người nhận hàng<br><i style="font-weight:normal">(Ký, họ tên)</i></td></tr>
