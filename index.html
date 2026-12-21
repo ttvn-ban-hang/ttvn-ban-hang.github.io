@@ -433,34 +433,34 @@ const DNL = {
 function dnAltBody(n, H, st, QS){
   const T = DNL[QS.dn_lang || QS.lang || "zh"] || DNL.zh, L = n.lines||[];
   const [y,m,d] = (n.note_date||today()).split("-");
-  const sum = L.reduce((a,x)=>a+n0(x.qty),0);
+  const sum = L.reduce((a,x)=>a+n0(x.qty),0), hc = L.some(x=>(x.item_code||"").trim()), cc = s => hc ? s : "";
   const t2 = s => `<div class="t2">${s}</div>`;
   if (st === "gn") {
     const pad = Math.max(0, 13 - L.length), all = [...L, ...Array.from({length:pad},()=>null)];
     // gộp ô Số PO khi nhiều dòng liền nhau cùng PO
     const span = all.map(()=>1);
     for (let i=0;i<all.length;i++){ if (!all[i]||!all[i].po) continue; let j=i+1; while (j<all.length && all[j] && all[j].po===all[i].po) { span[j]=0; j++; } span[i]=j-i; i=j-1; }
-    const rows = all.map((x,i)=>`<tr><td class="c">${i+1}</td><td class="c">${x?esc(x.item_code):""}</td><td>${x?esc(x.item_name):""}</td><td class="c">${x?num(x.qty):""}</td><td class="c">${x?esc(x.unit):""}</td>${span[i]?`<td class="c" ${span[i]>1?`rowspan="${span[i]}"`:""}>${x?esc(x.po):""}</td>`:""}</tr>`).join("");
+    const rows = all.map((x,i)=>`<tr><td class="c">${i+1}</td>${cc(`<td class="c">${x?esc(x.item_code):""}</td>`)}<td>${x?esc(x.item_name):""}</td><td class="c">${x?num(x.qty):""}</td><td class="c">${x?esc(x.unit):""}</td>${span[i]?`<td class="c" ${span[i]>1?`rowspan="${span[i]}"`:""}>${x?esc(x.po):""}</td>`:""}</tr>`).join("");
     return `<h1 style="font-size:26px;margin:6px 0 0">BIÊN BẢN GIAO NHẬN</h1><div class="c" style="font-size:24px;font-weight:bold">${T.title_gn}</div>
       <div class="c" style="margin:6px 0 10px">${T.d==="Day"?`Ngày / Date: ${d}/${m}/${y}`:`Ngày${T.d} ${d} &nbsp;tháng${T.m} ${m} &nbsp;năm${T.y} ${y}`}${n.note_no?` &nbsp;·&nbsp; Số: ${esc(n.note_no)}`:""}</div>
       <table style="line-height:1.3"><tr><td style="width:105px;vertical-align:top"><b>Đơn vị bán hàng</b>${t2(T.seller)}</td><td style="vertical-align:top">${H.name}</td></tr>
       <tr><td style="vertical-align:top;padding-top:8px"><b>Đơn vị mua hàng</b>${t2(`<b>${T.buyer}</b>`)}</td><td style="vertical-align:top;padding-top:8px">${esc(n.to_name||"")}</td></tr></table>
       <div style="margin:8px 0">Địa chỉ/${T.addr}: ${esc(n.address||"")}</div>
-      <table class="items"><thead><tr><th style="width:60px">STT${t2(T.stt)}</th><th style="width:95px">Mã liệu${t2(T.code)}</th><th>Tên hàng hóa${t2(T.name)}</th><th style="width:60px">Số lượng${t2(T.qty)}</th><th style="width:50px">ĐVT${t2(T.unit)}</th><th style="width:125px">Số PO${t2(T.po)}</th></tr></thead>
-      <tbody>${rows}</tbody><tfoot><tr><td colspan="3" class="c"><b>TOTAL ${T.total}</b></td><td class="c"><b>${num(sum)}</b></td><td></td><td></td></tr></tfoot></table>
+      <table class="items"><thead><tr><th style="width:60px">STT${t2(T.stt)}</th>${cc(`<th style="width:95px">Mã liệu${t2(T.code)}</th>`)}<th>Tên hàng hóa${t2(T.name)}</th><th style="width:60px">Số lượng${t2(T.qty)}</th><th style="width:50px">ĐVT${t2(T.unit)}</th><th style="width:125px">Số PO${t2(T.po)}</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr><td colspan="${hc?3:2}" class="c"><b>TOTAL ${T.total}</b></td><td class="c"><b>${num(sum)}</b></td><td></td><td></td></tr></tfoot></table>
       <table class="sign" style="margin-top:60px"><tr><td style="width:50%">Đơn Vị Mua Hàng${t2(T.sb)}</td><td style="width:50%">Đơn Vị Bán Hàng${t2(T.ss)}</td></tr><tr><td style="padding-top:90px"></td><td></td></tr></table>`;
   }
   const pad = Math.max(0, 8 - L.length);
-  const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td><td class="c">${esc(x.po)}</td><td class="c">${esc(x.item_code)}</td><td>${esc(x.item_name)}</td><td></td><td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td>${esc(x.note)}</td></tr>`).join("")
-    + Array.from({length:pad},(_,i)=>`<tr><td class="c"><b>${L.length+i+1}</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
+  const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td><td class="c">${esc(x.po)}</td>${cc(`<td class="c">${esc(x.item_code)}</td>`)}<td>${esc(x.item_name)}</td><td></td><td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td>${esc(x.note)}</td></tr>`).join("")
+    + Array.from({length:pad},(_,i)=>`<tr><td class="c"><b>${L.length+i+1}</b></td>${"<td></td>".repeat(hc?7:6)}</tr>`).join("");
   return `${QS.dn_logo?`<img src="${QS.dn_logo}" style="position:absolute;left:0;top:0;max-width:42mm;max-height:20mm">`:""}<div class="c" style="font-weight:bold;font-size:15px">${esc(n.to_name||"")}</div>${QS.dn_name2?`<div class="c" style="font-weight:bold;font-size:15px">${esc(QS.dn_name2)}</div>`:""}
     <div class="c" style="margin-top:10px;font-size:13px"><b>${T.daddr} Địa chỉ giao hàng: ${esc(QS.dn_addr2||"")}</b></div>
     <div class="c" style="font-size:13px"><b>${esc(n.address||"")}</b></div>
     <div class="c" style="margin-top:12px;font-weight:bold">${T.title_kh}</div><div class="c" style="font-weight:bold">ĐƠN GIAO HÀNG</div>
-    <table class="items" style="margin-top:4px"><tr><td colspan="8"><b>${T.sup} Nhà cung ứng: ${H.name}</b></td></tr>
-      <tr><td colspan="8"><b>${T.supaddr} Địa chỉ : ${DN_ADDR}</b></td></tr>
-      <tr><td colspan="4" style="border-right:0;height:30px"><b>${T.ddate} Ngày giao : ${d}/${m}/${y}</b></td><td colspan="4" style="border-left:0"><b>${T.dno} Mã đơn: ${esc(n.note_no||"")}</b></td></tr>
-      <tr><th style="width:40px">${T.stt}<br>STT</th><th style="width:95px">${T.po}<br>Số PO</th><th style="width:85px">${T.code}<br>Mã liệu</th><th>${T.name}<br>Tên hàng</th><th style="width:75px">${T.spec}<br>Quy cách</th><th style="width:50px">${T.unit}<br>Đơn vị</th><th style="width:70px">${T.dqty}<br>Số lượng</th><th style="width:60px">${T.note}<br>Ghi chú</th></tr>
+    <table class="items" style="margin-top:4px"><tr><td colspan="${hc?8:7}"><b>${T.sup} Nhà cung ứng: ${H.name}</b></td></tr>
+      <tr><td colspan="${hc?8:7}"><b>${T.supaddr} Địa chỉ : ${DN_ADDR}</b></td></tr>
+      <tr><td colspan="4" style="border-right:0;height:30px"><b>${T.ddate} Ngày giao : ${d}/${m}/${y}</b></td><td colspan="${hc?4:3}" style="border-left:0"><b>${T.dno} Mã đơn: ${esc(n.note_no||"")}</b></td></tr>
+      <tr><th style="width:40px">${T.stt}<br>STT</th><th style="width:95px">${T.po}<br>Số PO</th>${cc(`<th style="width:85px">${T.code}<br>Mã liệu</th>`)}<th>${T.name}<br>Tên hàng</th><th style="width:75px">${T.spec}<br>Quy cách</th><th style="width:50px">${T.unit}<br>Đơn vị</th><th style="width:70px">${T.dqty}<br>Số lượng</th><th style="width:60px">${T.note}<br>Ghi chú</th></tr>
       ${rows}</table>
     <table class="sign" style="margin-top:20px"><tr><td style="width:50%">${T.rcv}<br>Bên nhận (ký tên, đóng dấu)</td><td style="width:50%">${T.snd}<br>Bên giao (ký tên, đóng dấu)</td></tr><tr><td style="padding-top:90px"></td><td></td></tr></table>`;
 }
@@ -468,14 +468,14 @@ function dnHtml(n){
   const H = DN_HEAD[n.entity] || DN_HEAD["TT vina"], base = location.href.replace(/[^/]*$/,"");
   const [y,m,d] = (n.note_date||today()).split("-");
   const L = n.lines||[], ttpc = n.entity==="TTPC";
-  const pad = Math.max(0, (ttpc?8:6) - L.length);
+  const pad = Math.max(0, (ttpc?8:6) - L.length), hc = L.some(x=>(x.item_code||"").trim()), cc = s => hc ? s : "";
   const css = `@page{size:A4;margin:12mm 10mm}body{font-family:"Times New Roman",Times,serif;font-size:14px;color:#000;margin:0}.wrap{max-width:190mm;margin:0 auto}
     table{border-collapse:collapse;width:100%}.logo{max-width:120px;max-height:80px}.cn{font-weight:bold;font-size:15px}.inf{font-size:12.5px}
     h1{text-align:center;font-size:20px;margin:14px 0 4px}.c{text-align:center}.r{text-align:right}
     .items th,.items td{border:1px solid #000;padding:6px;vertical-align:middle}.items th{font-weight:bold;text-align:center}.items td{height:22px}
     .sign td{text-align:center;vertical-align:top;font-weight:bold;width:33%}.t2{font-weight:bold;font-size:13px}.wrap{position:relative}.tools{position:fixed;top:8px;right:8px;font-family:sans-serif}.tools button{font-size:14px;padding:8px 14px;cursor:pointer}@media print{.tools{display:none}}`;
-  const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td>${ttpc?`<td>${esc(x.item_code)}</td><td>${esc(x.item_name)}</td>`:`<td>${esc(x.item_name)}</td><td>${esc(x.item_code)}</td>`}<td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="c">${esc(x.po)}</td><td>${esc(x.note)}</td></tr>`).join("")
-    + Array.from({length:pad},(_,i)=>`<tr><td class="c">${L.length+i+1}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
+  const rows = L.map((x,i)=>`<tr><td class="c">${i+1}</td>${ttpc?`${cc(`<td>${esc(x.item_code)}</td>`)}<td>${esc(x.item_name)}</td>`:`<td>${esc(x.item_name)}</td>${cc(`<td>${esc(x.item_code)}</td>`)}`}<td class="c">${esc(x.unit)}</td><td class="c">${num(x.qty)}</td><td class="c">${esc(x.po)}</td><td>${esc(x.note)}</td></tr>`).join("")
+    + Array.from({length:pad},(_,i)=>`<tr><td class="c">${L.length+i+1}</td>${"<td></td>".repeat(hc?6:5)}</tr>`).join("");
   const QS = custOf(n.customer_id)?.quote_style || {}, st = n.style ?? QS.dn ?? "";
   const body = (st==="gn"||st==="kh") ? dnAltBody(n, H, st, QS) : ttpc ? `
     <table style="border:1px solid #000"><tr><td style="width:110px;padding:6px" class="c"><img class="logo" src="${base}${H.logo}"></td>
@@ -484,8 +484,8 @@ function dnHtml(n){
     <h1>PHIẾU XUẤT KHO KIÊM BIÊN BẢN GIAO HÀNG</h1>
     <div class="c"><i>Ngày ${d} tháng ${m} năm ${y}</i></div><div class="c"><b>Số: ${esc(n.note_no||"")}</b></div>
     <div style="margin-top:12px;line-height:1.6"><b>Bên nhận hàng: ${esc(n.to_name||"")}</b><br><b>Địa chỉ: ${esc(n.address||"")}</b><br><b>Người nhận: ${esc(n.receiver||"")}${n.phone?" - ĐT: "+esc(n.phone):""}</b></div>
-    <table class="items" style="margin-top:10px"><thead><tr><th style="width:34px">TT</th><th style="width:90px">Mã hàng hóa</th><th>Tên hàng hóa</th><th style="width:60px">Đơn vị tính</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:100px">Ghi chú</th></tr></thead>
-    <tbody>${rows}</tbody><tfoot><tr><td colspan="4" class="c"><b>TỔNG</b></td><td class="c"><b>${num(L.reduce((a,x)=>a+n0(x.qty),0))}</b></td><td></td><td></td></tr></tfoot></table>
+    <table class="items" style="margin-top:10px"><thead><tr><th style="width:34px">TT</th>${cc('<th style="width:90px">Mã hàng hóa</th>')}<th>Tên hàng hóa</th><th style="width:60px">Đơn vị tính</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:100px">Ghi chú</th></tr></thead>
+    <tbody>${rows}</tbody><tfoot><tr><td colspan="${hc?4:3}" class="c"><b>TỔNG</b></td><td class="c"><b>${num(L.reduce((a,x)=>a+n0(x.qty),0))}</b></td><td></td><td></td></tr></tfoot></table>
     <table class="sign" style="margin-top:16px"><tr><td>Người giao hàng<br><i style="font-weight:normal">(Ký, họ tên)</i></td><td>Người lập phiếu<br><i style="font-weight:normal">(Ký, họ tên)</i></td><td>Người nhận hàng<br><i style="font-weight:normal">(Ký, họ tên)</i></td></tr>
     <tr><td style="padding-top:70px">${esc(n.deliverer||"")}</td><td style="padding-top:70px">${esc(n.preparer||"")}</td><td style="padding-top:70px"></td></tr></table>`
   : `
@@ -497,7 +497,7 @@ function dnHtml(n){
       <tr><td colspan="3"><b>Người nhận: ${esc(n.receiver||"")}</b></td></tr>
       <tr><td colspan="3"><b>Điện thoại: ${esc(n.phone||"")}</b></td></tr></table>
     <div style="margin:6px 0 2px"><b><i>Nội dung hàng hóa:</i></b></div>
-    <table class="items"><thead><tr><th style="width:34px">STT</th><th>Tên hàng hóa</th><th style="width:110px">Mã hàng hóa</th><th style="width:60px">ĐVT</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:110px">Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="items"><thead><tr><th style="width:34px">STT</th><th>Tên hàng hóa</th>${cc('<th style="width:110px">Mã hàng hóa</th>')}<th style="width:60px">ĐVT</th><th style="width:70px">Số lượng</th><th style="width:100px">Số PO</th><th style="width:110px">Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>
     <div style="font-size:12.5px;margin-top:4px">Biên bản giao nhận được làm thành 02 bản, bên giao giữ 01 bản, bên nhận giữ 01 bản.</div>
     <table class="sign" style="margin-top:16px"><tr><td style="width:50%">ĐẠI DIỆN BÊN GIAO HÀNG</td><td style="width:50%">ĐẠI DIỆN BÊN NHẬN HÀNG</td></tr>
     <tr><td style="padding-top:80px">${esc(n.deliverer||"")}</td><td style="padding-top:80px"></td></tr></table>`;
@@ -1654,7 +1654,7 @@ function quoteHtml(q, stamp, missing){
   const QS = custOf(q.customer_id)?.quote_style || {}, lang = QS.lang || (QS.zh ? "zh" : ""), zh = !!lang, disc = !!QS.disc, codeNote = !!QS.code_note;
   const T = cn => lang==="zh" || !QL[lang] ? cn : (QL[lang][cn] || cn);
   const L = (vi, cn) => zh && cn ? `${vi}/ ${T(cn)}` : vi, LB = (vi, en, cn) => zh ? `${vi}<br>${T(cn)}` : `${vi}<br>(${en})`;
-  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = !codeNote && lines.some(x=>x.code), hasDel = true;
+  const lines = q.lines.filter(x=>x.name.trim()), hasImg = lines.some(x=>x.img), hasCode = !codeNote && lines.some(x=>(x.code||"").trim()), hasDel = true;
   const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100), vz = !!q.vat_zero && !vat;
   const isPC = q.company==="TTPC";
   const nCols = 6 + (hasCode?1:0) + (hasImg?1:0) + (disc?1:0);
