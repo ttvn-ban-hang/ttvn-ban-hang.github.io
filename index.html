@@ -433,7 +433,7 @@ const DNL = {
 function dnAltBody(n, H, st, QS){
   const T = DNL[QS.dn_lang || QS.lang || "zh"] || DNL.zh, L = n.lines||[];
   const [y,m,d] = (n.note_date||today()).split("-");
-  const sum = L.reduce((a,x)=>a+n0(x.qty),0), hc = L.some(x=>(x.item_code||"").trim()), cc = s => hc ? s : "";
+  const sum = L.reduce((a,x)=>a+n0(x.qty),0), hc = true, cc = s => s; // mẫu theo khách: luôn giữ cột Mã liệu như mẫu gốc
   const t2 = s => `<div class="t2">${s}</div>`;
   if (st === "gn") {
     const pad = Math.max(0, 13 - L.length), all = [...L, ...Array.from({length:pad},()=>null)];
@@ -1171,7 +1171,7 @@ async function renderQuotes(){
       <td style="white-space:normal">${esc(custOf(q.customer_id)?.code||"")}${q.to_name?` <span class="muted">· ${esc(q.to_name)}</span>`:""}</td>
       ${viewAll()?`<td>${esc(userLabel(q.sale_id))}</td>`:""}<td>${esc(q.company)}</td><td class="n">${num(q.total)}</td>
       <td><span class="tag ${Q_TAG[q.status]}">${Q_STATUS[q.status]}</span> ${q.with_stamp?`<span class="tag bad">Có dấu</span>`:""} ${q.locked?`<span class="tag">🔒 Đã khóa</span>`:""}</td>
-      <td><button class="b" onclick="editQuote(${q.id})">Mở</button> <button class="b" onclick="printQuote(${q.id})">In / PDF</button>
+      <td><button class="b" onclick="editQuote(${q.id})">Mở</button> <button class="b" onclick="printQuote(${q.id})">In / PDF</button> <button class="b" onclick="quoteXlsx(${q.id})" title="Báo giá dạng Excel, không dấu, không chữ ký">Excel</button>
         ${canEdit()?`<button class="b" onclick="copyQuote(${q.id})" title="Cùng hàng, để sửa giá (bản cũ tự hủy khi bản này thành đơn)">Nhân bản</button> <button class="b" onclick="copyQuote(${q.id},true)" title="Phiếu mới cùng khách, cùng người nhận, hàng để trống">+ Cùng khách</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Chưa có báo giá.</td></tr>`}</tbody></table></div></div>`;
   const bind = (id,key) => { const el=$("#"+id); if(el) el.onchange = () => { f[key]=el.value; if(key==="qsale") f.qcust=""; renderQuotes(); }; };
   bind("q_sale","qsale"); bind("q_cust","qcust"); bind("q_comp","qcomp"); bind("q_status","qstatus"); bind("q_month","qmonth");
@@ -1333,7 +1333,7 @@ async function editQuote(id){
       ${id&&!ro&&!q.locked?`<button type="button" class="b d" id="qdel" style="margin-right:auto">Xóa</button>`:""}
       ${id&&q.locked&&isAdmin()?`<button type="button" class="b" id="qunlock" style="margin-right:auto">🔓 Mở khóa</button>`:""}
       ${id&&canEdit()?`<button type="button" class="b" id="qcopy" title="Cùng hàng, để sửa giá">Nhân bản</button> <button type="button" class="b" id="qnew" title="Phiếu mới cùng khách, hàng để trống">Phiếu mới cùng khách</button>`:""}
-      ${id?`<button type="button" class="b" id="qprint">In / PDF</button>`:""}
+      ${id?`<button type="button" class="b" id="qprint">In / PDF</button> <button type="button" class="b" id="qxlsx" title="Báo giá dạng Excel, không dấu, không chữ ký">Tải Excel</button>`:""}
       ${!ro&&q.status!=="chot"?`<button type="button" class="b" id="qconv">Chuyển thành đơn hàng</button>`:""}
       ${!ro?`<button type="button" class="b p" id="qsave">Lưu</button>`:""}
     </div></form>`;
@@ -1431,6 +1431,7 @@ async function editQuote(id){
       Object.assign(q, data); const b = S._quotes.find(x=>x.id===q.id); if (b) b.locked = data.locked; toast("Đã mở khóa"); draw();
     });
 
+    $("#qxlsx") && ($("#qxlsx").onclick = async () => { if (!ro) { const ok = await save(true); if(!ok) return; } quoteXlsx(q.id); });
     $("#qprint") && ($("#qprint").onclick = async () => { if (!ro) { const ok = await save(true); if(!ok) return; } const stamped = await printQuote(q.id); if (stamped && canEdit()) { q.locked = true; draw(); } });
     $("#qconv") && ($("#qconv").onclick = async () => { const ok = await save(true); if (ok) convertQuote(q.id); });
     $("#qdel") && ($("#qdel").onclick = async () => {
@@ -1647,6 +1648,40 @@ const QL = {
     "产品名称":"품명","图像":"이미지","物料编码":"품번","单位":"단위","数量":"수량","单价（越南盾）":"단가 (VND)","总共":"금액 (VND)","交货期":"납기","笔记":"비고",
     "未含增值税合计":"합계 (부가세 별도)","增值税":"부가세","含增值税总计":"합계 (부가세 포함)","合计":"합계","条款":"조건","订单确认":"주문 확인","报价审批":"견적 승인","签字盖章":"서명 및 날인"}
 };
+// Tải báo giá dạng Excel (không dấu, không chữ ký; không kèm ảnh hàng) — cùng nội dung + ngôn ngữ như bản in
+async function quoteXlsx(id){
+  const q = await getQuote(id); if (!q) return;
+  const sp = S.profiles.find(x=>x.id===q.sale_id) || {}, who = (sp.full_name||"").replace(/\s+/g," ").trim(), tel = (sp.phone||"").trim();
+  const C = COMPANY[q.company], d = q.quote_date.split("-"), txt = h => String(h||"").replace(/<br>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/<[^>]+>/g,"").replace(/\s+/g," ").trim();
+  const QS = custOf(q.customer_id)?.quote_style || {}, lang = QS.lang || (QS.zh ? "zh" : ""), zh = !!lang, disc = !!QS.disc, codeNote = !!QS.code_note;
+  const T = cn => lang==="zh" || !QL[lang] ? cn : (QL[lang][cn] || cn);
+  const L = (vi, cn) => zh && cn ? `${vi}/ ${T(cn)}` : vi, LB = (vi, en, cn) => zh ? `${vi}\n${T(cn)}` : `${vi}\n(${en})`;
+  const lines = q.lines.filter(x=>x.name.trim()), hasCode = !codeNote && lines.some(x=>(x.code||"").trim());
+  const sub = Math.round(qSubtotal(q)), vat = n0(q.vat_rate), vatAmt = Math.round(sub*vat/100), vz = !!q.vat_zero && !vat;
+  const hdr = [zh?"STT":"No", LB("Tên sản phẩm","Part Name","产品名称"), ...(hasCode?[LB("Mã hàng","Code","物料编码")]:[]), LB("Đơn vị","Unit","单位"), LB("Số lượng","Qty","数量"),
+    ...(disc?["Đơn giá trước giảm (VND)","Đơn giá sau giảm (VND)"]:[zh?"Đơn giá\n"+T("单价（越南盾）"):"Đơn giá\n(Unit price) (VND)"]), zh?"Thành tiền\n"+T("总共"):"Thành tiền\n(Total) (VND)", LB("Giao hàng","Delivery","交货期"), LB("Ghi chú","Remarks","笔记")];
+  const nC = hdr.length, iTot = nC - 3, pad = r => { while (r.length < nC) r.push(""); return r; };
+  const A = [], M = [], row = (r, merge) => { A.push(pad(r)); if (merge) M.push({ s:{r:A.length-1,c:0}, e:{r:A.length-1,c:nC-1} }); };
+  row([txt(C.name)], 1); C.info.forEach(t => row([txt(t)], 1)); row([]);
+  row(["BÁO GIÁ" + (zh?" / "+T("报价单"):"")], 1); row(["Số : " + (q.quote_no||"")], 1); row([]);
+  [[zh?L("Công ty","公司名称"):"Kính gửi", coName(q.to_name)], [zh?L("Địa chỉ","地址"):"Địa chỉ", q.to_address||""], [zh?L("Người nhận BG","客户收报价"):"Đại diện", q.to_contact||""],
+   [L("Phụ trách BG","负责人"), who], [L("SĐT","电话"), tel], [L("Ngày BG","报价日期"), `${d[2]}/${d[1]}/${d[0]}`]].forEach(([k,v]) => row([k, v]));
+  row([]); row(["Chúng tôi xin báo giá cho quý công ty những hạng mục sản phẩm dưới đây :" + (zh?" "+T("首先，我们感谢贵客户以关心我们公司的产品，请发送给贵客户我们公司具体的报价，请查收在下面。谢谢！"):"")], 1);
+  const hr = A.length; row(hdr);
+  lines.forEach((x,i) => row([i+1, x.name + (x.spec ? "\n" + x.spec : ""), ...(hasCode?[x.code||""]:[]), x.unit||"", n0(x.qty), ...(disc?[x.price_before?n0(x.price_before):""]:[]), n0(x.price), Math.round(n0(x.price)*n0(x.qty)), x.delivery||"", codeNote ? [x.code,x.note].filter(Boolean).join(" · ") : (x.note||"")]));
+  const tot = (label, v) => { const r = pad([label]); r[iTot] = v; A.push(r); M.push({ s:{r:A.length-1,c:0}, e:{r:A.length-1,c:iTot-1} }); };
+  if (vat || vz) { tot(L("Tổng tiền hàng chưa bao gồm VAT","未含增值税合计"), sub); tot(L("Thuế VAT "+vat+"%","增值税"), vatAmt); tot(L("Tổng tiền hàng đã bao gồm thuế VAT","含增值税总计"), sub+vatAmt); }
+  else tot(L("Tổng tiền hàng","合计"), sub);
+  if (q.terms) { const t0 = vz ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, "áp dụng thuế suất VAT 0%") : vat ? q.terms.replace(/chưa bao gồm (thuế )?VAT(\s*\([^)]*\))?/gi, `đã bao gồm VAT ${vat}%`) : q.terms;
+    const t = !/thanh toán/i.test(t0) && C.terms.includes("3. Thanh toán") ? t0.trimEnd()+"\n"+C.terms.slice(C.terms.indexOf("3. Thanh toán")) : t0;
+    row([]); row([L("Điều khoản","条款")], 1); t.split("\n").forEach(x => row([x], 1)); }
+  row([]); const sr = pad([L("XÁC NHẬN ĐƠN ĐẶT HÀNG","订单确认")]); sr[Math.max(iTot-1,3)] = L("DUYỆT BÁO GIÁ","报价审批") + " (" + L("Ký và đóng dấu","签字盖章") + ")"; A.push(sr);
+  const ws = XLSX.utils.aoa_to_sheet(A); ws["!merges"] = M;
+  ws["!cols"] = hdr.map((h,i) => ({ wch: i===0 ? 6 : i===1 ? 42 : /Thành tiền|Đơn giá/.test(h) ? 16 : /Ghi chú|Giao hàng/.test(h) ? 16 : 10 }));
+  for (let r = hr+1; r < A.length; r++) for (let c = 0; c < nC; c++) { const cell = ws[XLSX.utils.encode_cell({r,c})]; if (cell && cell.t==="n" && c >= 3) cell.z = "#,##0"; }
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Bao gia");
+  XLSX.writeFile(wb, `Bao gia ${(q.quote_no||"").replace(/[\\/:*?"<>|]/g,"-")}.xlsx`);
+}
 function quoteHtml(q, stamp, missing){
   const sp = S.profiles.find(x=>x.id===q.sale_id) || {}, who = (sp.full_name||"").replace(/\s+/g," ").trim(), tel = (sp.phone||"").trim();
   const C = COMPANY[q.company], base = location.href.replace(/[^/]*$/,"");
