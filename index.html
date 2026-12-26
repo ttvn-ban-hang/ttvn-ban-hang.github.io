@@ -2188,10 +2188,12 @@ function renderAcct(){
       <td class="n"><b>${num(n0(l.amount)+lineVat(l))}</b></td><td class="n">${l.paid?"":days}</td><td class="n">${l.pay_days??""}</td><td>${dueDate(l)?(isOverdue(l)?`<span class="tag bad">${fmtD(dueDate(l))} · quá ${overDays(l)} ngày</span>`:fmtD(dueDate(l))):""}</td><td>${fmtD(l.paid_date)}</td></tr>`; };
   }
   rows.sort((a,b)=> f.atab==="da"||f.atab==="congno" ? (b.invoice_date||"").localeCompare(a.invoice_date||"") || String(a.invoice_no||"").localeCompare(String(b.invoice_no||"")) : (b.order_date||"").localeCompare(a.order_date||""));
-  const ids = new Set(rows.map(l=>l.id)); [...sel].forEach(id=>{ if(!ids.has(id)) sel.delete(id); });
+  // 26/12: giữ các dòng đã tích khi tìm/lọc tiếp (chỉ bỏ khi đổi tab con hoặc sau khi thao tác xong)
+  const byId = new Map(S.lines.map(l=>[l.id,l])); [...sel].forEach(id=>{ if(!byId.has(id)) sel.delete(id); });
+  const selRows = [...sel].map(id=>byId.get(id)), selTot = selRows.reduce((a,l)=>a+n0(l.amount),0);
+  if (f.aonlysel && sel.size) rows.splice(0, rows.length, ...selRows); // giữ rows._html
   const shown = rows.slice(0,1500);
   const tot = rows.reduce((a,l)=>a+n0(l.amount),0), totVat = f.atab==="noinv" ? 0 : rows.reduce((a,l)=>a+lineVat(l),0);
-  const selRows = rows.filter(l=>sel.has(l.id)), selTot = selRows.reduce((a,l)=>a+n0(l.amount),0);
   $("#main").innerHTML = `<div class="card">
     ${(n => n ? `<div onclick="S.filters.atab='congno';S.filters.apaid='';S.filters.adue='over';S._asel.clear();renderAcct()" style="cursor:pointer;margin-bottom:10px;padding:8px 12px;border-radius:8px;border:2px solid #fca5a5;background:#fef2f2;color:var(--bad);font-weight:600">⚠ ${num(n)} dòng quá hạn thanh toán (khách chưa trả) · bấm để xem</div>` : "")(base.filter(isOverdue).length)}
     <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
@@ -2203,17 +2205,19 @@ function renderAcct(){
       <label>Tìm<input id="a_q" value="${esc(f.aq||"")}" placeholder="tên hàng, PO, số HĐ"></label>
       <button class="b" id="a_xlsx">Tải Excel</button>
     </div>
-    <div class="bar">${actions} <span class="muted">${num(rows.length)} dòng · Thành tiền ${num(tot)}${f.atab!=="cho"&&f.atab!=="dauvao"?` · VAT ${num(totVat)} · Tổng ${num(tot+totVat)}`:""}${sel.size?` · <b>Đã chọn ${sel.size} dòng: ${num(selTot)}</b>`:""}</span></div>
+    <div class="bar">${actions} <span class="muted">${num(rows.length)} dòng · Thành tiền ${num(tot)}${f.atab!=="cho"&&f.atab!=="dauvao"?` · VAT ${num(totVat)} · Tổng ${num(tot+totVat)}`:""}</span>${sel.size?` <span style="background:#eef4ff;border:1px solid #bcd0ff;border-radius:8px;padding:4px 10px"><b>Đã chọn ${sel.size} dòng: ${num(selTot)}</b> <label style="display:inline-flex;flex-direction:row;align-items:center;gap:4px;margin-left:8px"><input type="checkbox" id="a_onlysel" ${f.aonlysel?"checked":""}> Chỉ hiện dòng đã chọn</label> <button class="b" id="a_selclr">Bỏ chọn hết</button></span>`:""}</div>
     <div class="tw"><table><thead><tr>${cols.replace("<th></th>",`<th><input type="checkbox" id="a_all"></th>`)}</tr></thead>
     <tbody>${shown.map(rows._html).join("") || `<tr><td colspan="20" class="muted">Không có dòng nào.</td></tr>`}</tbody></table></div>
     ${rows.length>shown.length?`<p class="muted">Đang hiện ${shown.length}/${rows.length} dòng, lọc thêm để xem hết (Excel có đủ).</p>`:""}
   </div>`;
   const re = () => renderAcct();
-  $("#main").querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { f.atab = b.dataset.atab; sel.clear(); if (b.dataset.atab==="congno") f.amonth = f.amonth; re(); });
-  const bind = (id,key) => { const el=$("#"+id); if (el) el.onchange = () => { f[key] = el.type==="checkbox" ? el.checked : el.value; if (key==="asale") f.acust=""; sel.clear(); re(); }; };
+  $("#main").querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { f.atab = b.dataset.atab; sel.clear(); f.aonlysel = false; if (b.dataset.atab==="congno") f.amonth = f.amonth; re(); });
+  const bind = (id,key) => { const el=$("#"+id); if (el) el.onchange = () => { f[key] = el.type==="checkbox" ? el.checked : el.value; if (key==="asale") f.acust=""; f.aonlysel = false; re(); }; };
   bind("a_sale","asale"); bind("a_cust","acust"); bind("a_ent","aent"); bind("a_month","amonth"); bind("a_deliv","adeliv"); bind("a_input","ainput"); bind("a_ncc","ancc"); bind("a_recv","arecv"); bind("a_paid","apaid"); bind("a_npaid","anpaid"); bind("a_due","adue");
-  const aq=$("#a_q"); aq.oninput=()=>{ clearTimeout(aq._t); aq._t=setTimeout(()=>{ f.aq=aq.value; re(); const n=$("#a_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+  const aq=$("#a_q"); aq.oninput=()=>{ clearTimeout(aq._t); aq._t=setTimeout(()=>{ f.aq=aq.value; f.aonlysel = false; re(); const n=$("#a_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
   $("#main").querySelectorAll("[data-sel]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.sel; cb.checked?sel.add(id):sel.delete(id); re(); });
+  $("#a_onlysel") && ($("#a_onlysel").onchange = e => { f.aonlysel = e.target.checked; re(); });
+  $("#a_selclr") && ($("#a_selclr").onclick = () => { sel.clear(); f.aonlysel = false; re(); });
   $("#a_all").onchange = e => { shown.forEach(l => e.target.checked ? sel.add(l.id) : sel.delete(l.id)); re(); };
   $("#a_xlsx").onclick = () => downloadXlsx([[ACCT_TABS.find(x=>x[0]===f.atab)[1], rows.map(l=>({
     "Ngày nhận":fmtD(l.order_date), "Ngày giao":fmtD(l.delivery_actual), "Khách":custOf(l.customer_id)?.code||"", "Sale":userLabel(l.sale_id), "Tên hàng xuất HĐ":l.invoice_name||"", "Tên hàng":l.item_name, "Số PO":l.po_number||"", "Bên xuất":l.invoice_entity||"",
