@@ -2693,12 +2693,13 @@ function renderAdmin(){
       <label>Vai trò<select id="u_role">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k==="sale"?"selected":""}>${v}</option>`).join("")}</select></label>
       <button class="b p" id="u_add">Tạo tài khoản</button>
     </div>
+    <label style="flex-direction:row;align-items:center;gap:6px;margin:6px 0"><input type="checkbox" id="u_hideoff" ${S.filters.uhideoff?"checked":""}> Ẩn tài khoản đã khóa (bỏ tích Đang dùng)</label>
     <div class="tw"><table><thead><tr><th>Họ tên</th><th title="In ở ô Phụ trách báo giá">Số di động</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Công ty (kế toán)</th><th>Đang dùng</th><th></th></tr></thead>
-    <tbody>${S.profiles.map(p=>`<tr><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td><input data-phone="${p.id}" value="${esc(p.phone||"")}" placeholder="0912.345.678" style="width:120px"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
+    <tbody>${S.profiles.filter(p => !/\.khung@/i.test(p.email||"") && !(S.filters.uhideoff && !p.active)).map(p=>`<tr${p.active?"":' style="opacity:.55"'}><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td><input data-phone="${p.id}" value="${esc(p.phone||"")}" placeholder="0912.345.678" style="width:120px"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
       <td><select data-role="${p.id}" ${p.id===S.me.id?"disabled":""}><option value=""></option>${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${p.role===k?"selected":""}>${v}</option>`).join("")}</select></td>
       <td>${p.role==="ketoan"?`<select data-entity="${p.id}" title="Kế toán chỉ xem được khách, NCC, đơn hàng của công ty được chọn. Cả 2: xem tất cả."><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${p.entity===e?"selected":""}>${e}</option>`).join("")}</select>`:""}</td>
       <td><input type="checkbox" data-active="${p.id}" ${p.active?"checked":""} ${p.id===S.me.id?"disabled":""}></td>
-      <td><button class="b" data-pw="${p.id}">Đổi mật khẩu</button></td></tr>`).join("")}</tbody></table></div>
+      <td><button class="b" data-pw="${p.id}">Đổi mật khẩu</button>${p.id===S.me.id?"":` <button class="b d" data-udel="${p.id}" title="Chỉ xóa được tài khoản chưa có dữ liệu; có dữ liệu thì bỏ tích Đang dùng">Xóa</button>`}</td></tr>`).join("")}</tbody></table></div>
   </div>
   <div class="card"><h3 style="margin-top:0">Nhập dữ liệu cũ từ file Google Sheet</h3>
     <p class="muted">Trong Google Sheet của sale: Tệp › Tải xuống › Microsoft Excel (.xlsx). Sau đó chọn sale và chọn file ở đây. Phần mềm đọc tab <b>Thông tin khách</b> và tab <b>TỔNG HỢP</b>. Mỗi năm một file: chọn đúng <b>Năm của file</b>. Nhập lại cùng một sale <b>và cùng năm</b> sẽ thay thế dữ liệu đã nhập lần trước của năm đó; dữ liệu năm khác được giữ nguyên (dòng sale tự thêm trên web không bị ảnh hưởng).</p>
@@ -2767,6 +2768,14 @@ function renderAdmin(){
     const pw = prompt("Mật khẩu mới (tối thiểu 6 ký tự):"); if (!pw) return;
     const r = await callAdmin({action:"set_password", id:b.dataset.pw, password:pw});
     toast(r.error || "Đã đổi mật khẩu");
+  });
+  $("#u_hideoff").onchange = e => { S.filters.uhideoff = e.target.checked; renderAdmin(); };
+  $("#main").querySelectorAll("[data-udel]").forEach(b=>b.onclick=async()=>{
+    const p = S.profiles.find(x=>x.id===b.dataset.udel); if (!p) return;
+    if (!confirm(`Xóa hẳn tài khoản "${(p.full_name||"").trim()}" (${(p.email||"").replace("@"+EMAIL_DOMAIN,"")})?\nChỉ xóa được tài khoản chưa có đơn hàng, khách, báo giá, BBGH. Xóa rồi không khôi phục được.`)) return;
+    b.disabled = true; const r = await callAdmin({action:"delete", id:p.id});
+    if (r.error) { b.disabled = false; alert(r.error); return; }
+    S.profiles = S.profiles.filter(x=>x.id!==p.id); toast("Đã xóa tài khoản"); renderAdmin();
   });
 }
 
