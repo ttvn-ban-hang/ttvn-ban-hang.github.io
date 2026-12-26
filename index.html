@@ -536,6 +536,15 @@ const yearNote = y => S.fromYear && Number(y) < S.fromYear ? `<div class="card" 
 const saleOptions = (val, withAll=true) => (withAll?`<option value="">Tất cả sale</option>`:"") + S.profiles.filter(p=>p.role==="sale"||p.role==="admin").map(p=>`<option value="${p.id}" ${val===p.id?"selected":""}>${esc(p.full_name||p.email)}</option>`).join("");
 const custOptions = (val, saleId, withAll=true) => (withAll?`<option value="">Tất cả khách</option>`:`<option value="">-- chọn khách --</option>`) + S.customers.filter(c=>!saleId||c.sale_id===saleId).map(c=>`<option value="${c.id}" data-n="${esc(c.name||"")}" ${String(val)===String(c.id)?"selected":""}>${esc(c.code)}</option>`).join("");
 
+// Nhóm khách cùng công ty (vd Arcadyan-Mr.Hiệp, Arcadyan-Ms.Oanh...): theo tên viết tắt, không có thì phần đầu mã KH trước dấu "-"
+const custGroup = c => ((c?.short_code || String(c?.code||"").split(/\s*[-–]\s*/)[0]) || "").trim().toUpperCase();
+// Ô Khách có thêm lựa chọn "Cả công ty ..." (value g:<nhóm>) khi nhóm có từ 2 mã KH trở lên
+const custOptionsGroup = (val, saleId) => { const list = S.customers.filter(c=>!saleId||c.sale_id===saleId), cnt = {};
+  list.forEach(c => { const g = custGroup(c); if (g) cnt[g] = (cnt[g]||0)+1; });
+  const groups = Object.keys(cnt).filter(g=>cnt[g]>1).sort();
+  return custOptions(val, saleId).replace(`<option value="">Tất cả khách</option>`, `<option value="">Tất cả khách</option>` + groups.map(g=>`<option value="g:${esc(g)}" data-n="Cả công ty, ${cnt[g]} mã KH" ${val==="g:"+g?"selected":""}>Cả công ty ${esc(g)} (${cnt[g]} mã KH)</option>`).join("")); };
+const custMatch = (l, v) => !v || (String(v).startsWith("g:") ? custGroup(custOf(l.customer_id))===String(v).slice(2) : String(l.customer_id)===String(v));
+
 // ===== Đơn hàng =====
 // Cảnh báo: giao chậm (quá ngày giao dự kiến, chưa giao) và đã giao >= 30 ngày (tính từ ngày giao thực tế) mà chưa xuất VAT
 const VAT_WARN_DAYS = 30;
@@ -1878,7 +1887,7 @@ const ACCT_TABS = [["cho","Chờ xuất HĐ"],["da","Đã xuất HĐ"],["noinv",
 function acctBase(){
   const f = S.filters;
   return S.lines.filter(l => !isStockCust(l.customer_id) && l.customer_status!=="Hủy PO" &&
-    (!f.asale || l.sale_id===f.asale) && (!f.acust || String(l.customer_id)===f.acust) && (!f.aent || (l.invoice_entity||"")===f.aent || (!l.invoice_entity && !isInvoiced(l))) &&
+    (!f.asale || l.sale_id===f.asale) && custMatch(l, f.acust) && (!f.aent || (l.invoice_entity||"")===f.aent || (!l.invoice_entity && !isInvoiced(l))) &&
     (!f.aq || [l.item_name,l.invoice_name,l.po_number,l.invoice_no,l.supplier_name,custOf(l.customer_id)?.code].some(x=>(x||"").toLowerCase().includes(f.aq.toLowerCase()))));
 }
 // ===== Theo dõi hợp đồng (tab con trong Kế toán; bảng contracts, theo mẫu "BẢNG QUẢN LÝ HỢP ĐỒNG") =====
@@ -2199,7 +2208,7 @@ function renderAcct(){
     <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
     <div class="bar">
       <label>Sale<select id="a_sale">${saleOptions(f.asale)}</select></label>
-      <label>Khách<select id="a_cust" data-search>${custOptions(f.acust, f.asale)}</select></label>
+      <label>Khách<select id="a_cust" data-search>${custOptionsGroup(f.acust, f.asale)}</select></label>
       <label>Bên xuất<select id="a_ent" ${myEnt?`disabled title="Tài khoản kế toán này chỉ được xem ${esc(myEnt)}"`:""}><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.aent===e?"selected":""}>${e}</option>`).join("")}</select></label>
       ${extraBar}
       <label>Tìm<input id="a_q" value="${esc(f.aq||"")}" placeholder="tên hàng, PO, số HĐ"></label>
