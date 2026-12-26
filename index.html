@@ -87,7 +87,7 @@ const custPay = l => l.customer_status==="Hủy PO" ? "Hủy PO" : l.paid ? "Đ�
 const suppPay = l => (l.supplier_paid_date || l.supplier_status==="Đã thanh toán") ? "Đã thanh toán" : "Chưa thanh toán";
 const ENTITIES = ["TTPC","TT vina"];
 const PRICING = {khong:"Không có gì", chiet_khau:"CK %", gui_gia:"GG", nhan_gia:"Tỉ lệ nhân giá"};
-const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", giamdoc:"Giám đốc (xem mọi sale + kế toán)", truongphong:"Trưởng phòng KD (xem mọi sale)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
+const ROLES = {admin:"Admin", sep:"Sếp (chỉ xem)", giamdoc:"Giám đốc (xem mọi sale + kế toán)", truongphong:"Trưởng phòng KD (xem mọi sale + kế toán + kho)", sale:"Sale", ketoan:"Kế toán", kho:"Kho"};
 
 const S = { me:null, profile:null, tab:"orders", customers:[], lines:[], profiles:[], selected:new Set(), filters:{}, fromYear:new Date().getFullYear()-1 };
 const $ = (s, el=document) => el.querySelector(s);
@@ -508,8 +508,9 @@ function dnHtml(n){
 function render(){
   let tabs = [["orders","Đơn hàng"],["quotes","Báo giá"],["giao","Giao hàng"],["customers","Khách hàng"],["ncc","Nhà cung cấp"],["revenue","Doanh thu"],["ck","Tính % / GG"]];
   // Thứ tự: tab chung -> Kế toán -> Kho/Sapo -> các tab chỉ admin/sếp/GĐ ở cuối
-  if (["admin","giamdoc"].includes(S.profile.role)) tabs.push(["acct","Kế toán"]);
+  if (["admin","giamdoc","truongphong"].includes(S.profile.role)) tabs.push(["acct","Kế toán"]);
   if (seeBuy()) tabs.push(["kho","Kho / Sapo"],["buylk","Mua Linh kiện"],["buykhac","Mua NCC khác"]);
+  else if (S.profile.role==="truongphong") tabs.push(["kho","Kho / Sapo"]); // TP: chỉ xem Kho/Sapo, không có tab Mua
   if (viewAll()) tabs.push(["baocao","Báo cáo"]);
   if (isAdmin()) tabs.push(["admin","Quản trị"]);
   if (S.profile.role==="kho") tabs = [["kho","Hàng cần nhập Sapo"]];
