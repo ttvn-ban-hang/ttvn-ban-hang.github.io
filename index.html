@@ -2212,10 +2212,14 @@ function renderAcct(){
   rows.sort((a,b)=> f.atab==="da"||f.atab==="congno" ? (b.invoice_date||"").localeCompare(a.invoice_date||"") || String(a.invoice_no||"").localeCompare(String(b.invoice_no||"")) : (b.order_date||"").localeCompare(a.order_date||""));
   // 26/12: giữ các dòng đã tích khi tìm/lọc tiếp (chỉ bỏ khi đổi tab con hoặc sau khi thao tác xong)
   const byId = new Map(S.lines.map(l=>[l.id,l])); [...sel].forEach(id=>{ if(!byId.has(id)) sel.delete(id); });
-  const selRows = [...sel].map(id=>byId.get(id)), selTot = selRows.reduce((a,l)=>a+n0(l.amount),0);
+  // 29/12: tab NCC (Công nợ NCC, Đầu vào HĐ) tính theo TIỀN HÀNG NHẬP (giá nhập × SL), VAT đầu vào chỉ dòng có HĐ đầu vào
+  const buySide = f.atab==="tracc" || f.atab==="dauvao";
+  const money = l => buySide ? Math.round(unitCost(l)*n0(l.qty)) : n0(l.amount);
+  const vatOf = l => buySide ? (/^(có|co|ttpc)/i.test((l.input_invoice||"").trim()) ? Math.round(money(l)*DEFAULT_VAT/100) : 0) : lineVat(l);
+  const selRows = [...sel].map(id=>byId.get(id)), selTot = selRows.reduce((a,l)=>a+money(l),0);
   if (f.aonlysel && sel.size) rows.splice(0, rows.length, ...selRows); // giữ rows._html
   const shown = rows.slice(0,1500);
-  const tot = rows.reduce((a,l)=>a+n0(l.amount),0), totVat = f.atab==="noinv" ? 0 : rows.reduce((a,l)=>a+lineVat(l),0);
+  const tot = rows.reduce((a,l)=>a+money(l),0), totVat = f.atab==="noinv" ? 0 : rows.reduce((a,l)=>a+vatOf(l),0);
   $("#main").innerHTML = `<div class="card">
     ${(n => n ? `<div onclick="S.filters.atab='congno';S.filters.apaid='';S.filters.adue='over';S._asel.clear();renderAcct()" style="cursor:pointer;margin-bottom:10px;padding:8px 12px;border-radius:8px;border:2px solid #fca5a5;background:#fef2f2;color:var(--bad);font-weight:600">⚠ ${num(n)} dòng quá hạn thanh toán (khách chưa trả) · bấm để xem</div>` : "")(base.filter(isOverdue).length)}
     <div class="bar" style="margin-bottom:12px">${ACCT_TABS.map(([k,v])=>`<button class="b ${f.atab===k?"p":""}" data-atab="${k}">${v}</button>`).join("")}</div>
@@ -2227,7 +2231,7 @@ function renderAcct(){
       <label>Tìm<input id="a_q" value="${esc(f.aq||"")}" placeholder="tên hàng, PO, số HĐ"></label>
       <button class="b" id="a_xlsx">Tải Excel</button>
     </div>
-    <div class="bar">${actions} <span class="muted">${num(rows.length)} dòng · Thành tiền ${num(tot)}${f.atab!=="cho"&&f.atab!=="dauvao"?` · VAT ${num(totVat)} · Tổng ${num(tot+totVat)}`:""}</span>${sel.size?` <span style="background:#eef4ff;border:1px solid #bcd0ff;border-radius:8px;padding:4px 10px"><b>Đã chọn ${sel.size} dòng: ${num(selTot)}</b> <label style="display:inline-flex;flex-direction:row;align-items:center;gap:4px;margin-left:8px"><input type="checkbox" id="a_onlysel" ${f.aonlysel?"checked":""}> Chỉ hiện dòng đã chọn</label> <button class="b" id="a_selclr">Bỏ chọn hết</button></span>`:""}</div>
+    <div class="bar">${actions} <span class="muted">${num(rows.length)} dòng · ${buySide?"Tiền hàng nhập":"Thành tiền"} ${num(tot)}${f.atab!=="cho"?` · VAT ${num(totVat)} · Tổng ${num(tot+totVat)}`:""}</span>${sel.size?` <span style="background:#eef4ff;border:1px solid #bcd0ff;border-radius:8px;padding:4px 10px"><b>Đã chọn ${sel.size} dòng: ${num(selTot)}</b> <label style="display:inline-flex;flex-direction:row;align-items:center;gap:4px;margin-left:8px"><input type="checkbox" id="a_onlysel" ${f.aonlysel?"checked":""}> Chỉ hiện dòng đã chọn</label> <button class="b" id="a_selclr">Bỏ chọn hết</button></span>`:""}</div>
     <div class="tw"><table><thead><tr>${cols.replace("<th></th>",`<th><input type="checkbox" id="a_all"></th>`)}</tr></thead>
     <tbody>${shown.map(rows._html).join("") || `<tr><td colspan="20" class="muted">Không có dòng nào.</td></tr>`}</tbody></table></div>
     ${rows.length>shown.length?`<p class="muted">Đang hiện ${shown.length}/${rows.length} dòng, lọc thêm để xem hết (Excel có đủ).</p>`:""}
@@ -2308,7 +2312,7 @@ function renderAcct(){
   $("#a_npay") && ($("#a_npay").onclick = () => {
     const dlg=$("#dlg"); dlg.style.maxWidth="420px";
     dlg.innerHTML = `<form method="dialog"><div class="dh"><b>Đã trả tiền NCC ${sel.size} dòng</b><button class="b" value="c">✕</button></div>
-      <div class="db"><label>Ngày thanh toán NCC <input type="date" id="np_date" value="${today()}"></label><p class="muted">Tình trạng TT NCC của các dòng này tự chuyển thành "Đã thanh toán".</p></div>
+      <div class="db"><label>Ngày thanh toán NCC <input type="date" id="np_date" value="${today()}"></label><p>Tiền hàng nhập <b>${num(selTot)}</b> · VAT đầu vào ${num(selRows.reduce((a,l)=>a+vatOf(l),0))} · Tổng <b>${num(selTot+selRows.reduce((a,l)=>a+vatOf(l),0))}</b></p><p class="muted">Tình trạng TT NCC của các dòng này tự chuyển thành "Đã thanh toán".</p></div>
       <div class="df"><button type="button" class="b p" id="np_ok">Lưu</button></div></form>`;
     dlg.onclose = () => { dlg.style.maxWidth=""; }; dlg.showModal();
     $("#np_ok").onclick = async () => { $("#np_ok").disabled=true; await apply({ supplier_paid_date:$("#np_date").value||today() }, "Đã ghi nhận trả NCC {n} dòng"); dlg.close(); };
