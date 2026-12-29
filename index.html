@@ -16,7 +16,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}
 nav button{background:none;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font:inherit;color:var(--mute)}
 nav button.on{background:var(--pri2);color:var(--pri);font-weight:600}
 .who{margin-left:auto;color:var(--mute);font-size:13px;display:flex;gap:8px;align-items:center}
-main{padding:16px;max-width:1500px;margin:0 auto}
+main{padding:12px 16px;max-width:none;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px}
 .bar label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}
@@ -25,7 +25,7 @@ button.b{font:inherit;padding:7px 12px;border-radius:8px;border:1px solid var(--
 button.p{background:var(--pri);border-color:var(--pri);color:#fff}
 button.d{color:var(--bad)}
 button:disabled{opacity:.5;cursor:default}
-.tw{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:8px}
+.tw{overflow:auto;max-height:calc(100vh - var(--hh,110px) - 16px);border:1px solid var(--line);border-radius:8px}
 table{border-collapse:collapse;width:100%;background:#fff}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left;vertical-align:top}
 th{background:#f3f4f6;position:sticky;top:0;font-size:12px;color:#374151;z-index:1}
@@ -167,6 +167,9 @@ function enhanceSelect(sel){
 }
 const enhanceDates = () => document.querySelectorAll('input[type="date"]:not([data-dmy])').forEach(enhanceDate)
 // 29/12: tích chọn dòng thì giữ nguyên chỗ đang cuộn (bảng .tw + trang), không nhảy lên đầu
+// 30/12: bảng làm việc cao hết màn hình (trừ thanh đầu trang đang dính trên cùng)
+{ const setHH = () => { const h = document.querySelector("header"); if (h) document.documentElement.style.setProperty("--hh", h.offsetHeight+"px"); };
+  addEventListener("resize", setHH); new MutationObserver(setHH).observe(document.body, {childList:true, subtree:false}); setTimeout(setHH, 0); setInterval(setHH, 2000); }
 const keepScroll = fn => { const tws = [...document.querySelectorAll("#main .tw")].map(t=>[t.scrollTop,t.scrollLeft]), wy = window.scrollY;
   fn(); document.querySelectorAll("#main .tw").forEach((t,i)=>{ if (tws[i]) { t.scrollTop = tws[i][0]; t.scrollLeft = tws[i][1]; } }); window.scrollTo(0, wy); };
 const enhanceAll = () => { enhanceDates(); document.querySelectorAll('select[data-search]:not([data-sx])').forEach(enhanceSelect); };
