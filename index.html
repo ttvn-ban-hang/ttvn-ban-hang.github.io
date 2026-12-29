@@ -1888,6 +1888,9 @@ const PAY_KIND = { coc:"Cọc", part:"Trả", full:"Trả hết" };
 const lineDue = l => n0(l.amount) + (isInvoiced(l) ? lineVat(l) : 0);
 const paidSoFar = l => (l.cust_payments||[]).reduce((a,p)=>a+n0(p.a),0);
 const lineRemain = l => l.paid ? 0 : Math.max(0, lineDue(l) - paidSoFar(l));
+const custDebt = rows => { const by = {}; rows.forEach(l => { const k = custOf(l.customer_id)?.code||"?"; by[k] = (by[k]||0) + lineRemain(l); });
+  const top = Object.entries(by).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  return `<span class="muted" style="flex-basis:100%">Còn nợ theo khách (đã trừ cọc / trả trước): ${top.slice(0,12).map(([n,v])=>`<b>${esc(n)}</b> ${num(v)}`).join(" · ")}${top.length>12?" …":""}</span>`; };
 const payCell = l => { const ps = l.cust_payments||[];
   if (!ps.length) return l.paid ? `<span class="tag ok">${fmtD(l.paid_date)}</span>` : "";
   return ps.map(p=>`<div style="white-space:nowrap">${PAY_KIND[p.k]||"Trả"} ${num(p.a)} · ${fmtD(p.d)}</div>`).join("") + (l.paid ? "" : `<div style="color:#c2410c;font-weight:600;white-space:nowrap">Còn ${num(lineRemain(l))}</div>`); };
@@ -2169,6 +2172,7 @@ function renderAcct(){
   } else if (f.atab==="noinv") {
     rows = base.filter(l => !isInvoiced(l) && l.no_invoice && (f.apaid==="yes" ? l.paid : !l.paid));
     extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán</option></select></label>`;
+    if (f.apaid!=="yes") extraBar += custDebt(rows);
     actions = canAcct() ? (f.apaid==="yes" ? `<button class="b" id="a_unpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã thanh toán (${sel.size})</button>` : `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Khách thanh toán / đặt cọc (${sel.size})</button>${sel.size===1&&(S.lines.find(x=>sel.has(x.id))?.cust_payments||[]).length?` <button class="b" id="a_paydel">Xóa lần trả gần nhất</button>`:""} <button class="b" id="a_backinv" ${sel.size?"":"disabled"}>Chuyển về Chờ xuất HĐ (${sel.size})</button>`) : "";
     cols = `<th></th><th>Ngày nhận</th><th>Ngày giao</th><th>Khách</th><th>Sale</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Đơn giá</th><th class="n">Thành tiền</th><th>Hình thức TT</th><th>Ngày khách TT</th>`;
     rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${fmtD(l.delivery_actual)}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n"><b>${num(l.amount)}</b></td><td>${esc(l.payment_method||"")}</td><td>${payCell(l)}</td></tr>`;
@@ -2199,6 +2203,7 @@ function renderAcct(){
     rows = base.filter(l => isInvoiced(l) && (f.apaid==="yes" ? l.paid : !l.paid) && (!f.adue || f.apaid==="yes" || (f.adue==="over" ? isOverdue(l) : f.adue==="none" ? l.pay_days==null : !isOverdue(l) && l.pay_days!=null)));
     extraBar = `<label>Trạng thái<select id="a_paid"><option value="">Chưa thanh toán</option><option value="yes" ${f.apaid==="yes"?"selected":""}>Đã thanh toán</option></select></label>
       ${f.apaid==="yes"?"":`<label>Hạn TT<select id="a_due"><option value="">Tất cả</option><option value="over" ${f.adue==="over"?"selected":""}>Quá hạn</option><option value="ok" ${f.adue==="ok"?"selected":""}>Chưa đến hạn</option><option value="none" ${f.adue==="none"?"selected":""}>Chưa nhập số ngày nợ</option></select></label>`}`;
+    if (f.apaid!=="yes") extraBar += custDebt(rows);
     actions = canAcct() ? (f.apaid==="yes" ? `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Sửa ngày khách TT (${sel.size})</button> <button class="b" id="a_unpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã thanh toán (${sel.size})</button>` : `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Khách thanh toán / đặt cọc (${sel.size})</button>${sel.size===1&&(S.lines.find(x=>sel.has(x.id))?.cust_payments||[]).length?` <button class="b" id="a_paydel">Xóa lần trả gần nhất</button>`:""} <button class="b" id="a_days" ${sel.size?"":"disabled"}>Nhập số ngày nợ (${sel.size})</button>`) : "";
     cols = `<th></th><th>Ngày xuất HĐ</th><th>Số HĐ</th><th>Bên xuất</th><th>Khách</th><th>Sale</th><th>Điều khoản TT</th><th>Số PO</th><th>Tên hàng</th><th class="n">Tổng có VAT</th><th class="n">Số ngày từ khi xuất</th><th class="n">Số ngày nợ</th><th>Hạn TT</th><th>Ngày khách TT</th>`;
     rows._html = l => { const days = Math.floor((Date.now() - new Date(l.invoice_date).getTime())/86400000); return `<tr>${ck(l)}<td>${fmtD(l.invoice_date)}</td><td>${esc(l.invoice_no||"")}</td><td>${esc(l.invoice_entity||"")}</td>${common(l)}<td>${esc(custOf(l.customer_id)?.payment_terms||"")}</td><td>${esc(l.po_number||"")}</td><td style="white-space:normal;min-width:160px">${esc(l.invoice_name||l.item_name)}</td>
