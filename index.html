@@ -2252,10 +2252,13 @@ function renderAcct(){
         <label>Số HĐ<input id="iv_no" value="${esc(init.no||"")}" placeholder="vd 0000123"></label>
         <label>Số ngày nợ<input id="iv_days" type="number" min="0" step="1" value="${init.days??""}" placeholder="vd 30"></label>
         <label>VAT %<input id="iv_vat" type="number" step="any" list="vat_list2" value="${init.vat??DEFAULT_VAT}"><datalist id="vat_list2"><option value="0"><option value="5"><option value="8"><option value="10"></datalist></label>
-      </div>${init.custs?`<div style="margin-top:10px"><b>MST khách hàng *</b> <span class="muted">(bắt buộc để xuất HĐ; sửa ở đây là lưu luôn vào thông tin khách)</span><div class="g" style="margin-top:4px">${init.custs.map(c=>`<label>${esc(c.code)} · <span style="font-weight:400">${esc(c.name||"")}</span><input data-mst="${c.id}" value="${esc(c.tax_code||"")}" placeholder="10 số, chi nhánh 10 số-3 số"></label>`).join("")}</div></div>`:""}<p class="muted">${sel.size} dòng · Thành tiền ${num(selTot)} · VAT và tổng tiền tự tính theo VAT %. Hạn thanh toán = ngày xuất HĐ + số ngày nợ; quá hạn mà khách chưa trả thì sale và kế toán đều thấy cảnh báo.</p><div class="err" id="iv_err"></div></div>
+      </div>${init.custs?`<div style="margin-top:10px"><b>MST khách hàng *</b> <span class="muted">(bắt buộc để xuất HĐ; sửa ở đây là lưu luôn vào thông tin khách)</span><div class="g" style="margin-top:4px">${init.custs.map(c=>`<label>${esc(c.code)} · <span style="font-weight:400">${esc(c.name||"")}</span><input data-mst="${c.id}" value="${esc(c.tax_code||"")}" placeholder="10 số, chi nhánh 10 số-3 số"></label>`).join("")}</div></div>`:""}<p id="iv_sum" style="margin:10px 0 4px"></p><p class="muted">Hạn thanh toán = ngày xuất HĐ + số ngày nợ; quá hạn mà khách chưa trả thì sale và kế toán đều thấy cảnh báo.</p><div class="err" id="iv_err"></div></div>
       <div class="df"><button type="button" class="b p" id="iv_ok">Lưu</button></div></form>`;
     dlg.onclose = () => { dlg.style.maxWidth=""; };
     dlg.showModal();
+    const ivSum = () => { const v = $("#iv_vat").value===""?0:n0($("#iv_vat").value), vt = selRows.reduce((a,l)=>a+Math.round(n0(l.amount)*v/100),0);
+      $("#iv_sum").innerHTML = `${sel.size} dòng · Thành tiền trước VAT <b>${num(selTot)}</b> · VAT ${v}%: <b>${num(vt)}</b> · <span style="font-size:1.1em">Tổng thanh toán (gồm VAT): <b>${num(selTot+vt)}</b></span>`; };
+    $("#iv_vat").addEventListener("input", ivSum); ivSum();
     $("#iv_ok").onclick = async () => {
       const d = $("#iv_date").value; if (!d) { $("#iv_err").textContent = "Bắt buộc nhập ngày xuất hóa đơn."; return; }
       const msts = [...dlg.querySelectorAll("[data-mst]")].map(el => ({ id:+el.dataset.mst, v:el.value.replace(/\s+/g,"").trim() }));
