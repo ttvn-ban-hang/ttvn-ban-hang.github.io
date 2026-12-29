@@ -166,6 +166,9 @@ function enhanceSelect(sel){
   new MutationObserver(show).observe(sel, { attributes:true, attributeFilter:["disabled"] });
 }
 const enhanceDates = () => document.querySelectorAll('input[type="date"]:not([data-dmy])').forEach(enhanceDate)
+// 29/12: tích chọn dòng thì giữ nguyên chỗ đang cuộn (bảng .tw + trang), không nhảy lên đầu
+const keepScroll = fn => { const tws = [...document.querySelectorAll("#main .tw")].map(t=>[t.scrollTop,t.scrollLeft]), wy = window.scrollY;
+  fn(); document.querySelectorAll("#main .tw").forEach((t,i)=>{ if (tws[i]) { t.scrollTop = tws[i][0]; t.scrollLeft = tws[i][1]; } }); window.scrollTo(0, wy); };
 const enhanceAll = () => { enhanceDates(); document.querySelectorAll('select[data-search]:not([data-sx])').forEach(enhanceSelect); };
 new MutationObserver(enhanceAll).observe(document.documentElement, { childList:true, subtree:true });
 // Không định dạng lại khi đang gõ (tránh xung đột bộ gõ tiếng Việt làm nhảy số); chỉ thêm dấu chấm khi rời ô
@@ -325,7 +328,7 @@ async function renderDelivery(){
   const bind = (id,key) => { const el=$("#"+id); if (el) el.onchange = () => { f[key]=el.value; if (key==="gsale") f.gcust=""; sel.clear(); re(); }; };
   bind("g_sale","gsale"); bind("g_cust","gcust"); bind("g_st","gst");
   const gq=$("#g_q"); gq.oninput=()=>{ clearTimeout(gq._t); gq._t=setTimeout(()=>{ f.gq=gq.value; re(); const n=$("#g_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
-  $("#main").querySelectorAll("[data-g]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.g; cb.checked?sel.add(id):sel.delete(id); re(); });
+  $("#main").querySelectorAll("[data-g]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.g; cb.checked?sel.add(id):sel.delete(id); keepScroll(re); });
   $("#g_all").onchange = e => { shown.forEach(l => e.target.checked?sel.add(l.id):sel.delete(l.id)); re(); };
   $("#g_make") && ($("#g_make").onclick = () => {
     const ls = S.lines.filter(l=>sel.has(l.id));
@@ -2241,7 +2244,7 @@ function renderAcct(){
   const bind = (id,key) => { const el=$("#"+id); if (el) el.onchange = () => { f[key] = el.type==="checkbox" ? el.checked : el.value; if (key==="asale") f.acust=""; f.aonlysel = false; re(); }; };
   bind("a_sale","asale"); bind("a_cust","acust"); bind("a_ent","aent"); bind("a_month","amonth"); bind("a_deliv","adeliv"); bind("a_input","ainput"); bind("a_ncc","ancc"); bind("a_recv","arecv"); bind("a_paid","apaid"); bind("a_npaid","anpaid"); bind("a_due","adue");
   const aq=$("#a_q"); aq.oninput=()=>{ clearTimeout(aq._t); aq._t=setTimeout(()=>{ f.aq=aq.value; f.aonlysel = false; re(); const n=$("#a_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
-  $("#main").querySelectorAll("[data-sel]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.sel; cb.checked?sel.add(id):sel.delete(id); re(); });
+  $("#main").querySelectorAll("[data-sel]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.sel; cb.checked?sel.add(id):sel.delete(id); keepScroll(re); });
   $("#a_onlysel") && ($("#a_onlysel").onchange = e => { f.aonlysel = e.target.checked; re(); });
   $("#a_selclr") && ($("#a_selclr").onclick = () => { sel.clear(); f.aonlysel = false; re(); });
   $("#a_all").onchange = e => { shown.forEach(l => e.target.checked ? sel.add(l.id) : sel.delete(l.id)); re(); };
