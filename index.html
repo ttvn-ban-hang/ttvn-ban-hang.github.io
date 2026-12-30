@@ -630,7 +630,7 @@ function renderOrders(){
     <div class="bar">
       ${canEdit()?`<button class="b p" onclick="editLine()">+ Thêm dòng hàng</button> <button class="b" onclick="importPO()">Nhập PO từ Excel / PDF</button>`:""}
       ${isAdmin()?`<button class="b" onclick="markPaid()" ${S.selected.size?"":"disabled"}>Khách đã thanh toán (${S.selected.size})</button>`:""}
-      <button class="b" onclick="exportLines()">Tải Excel (${rows.length} dòng)</button>
+      <button class="b" onclick="exportLines()">${S.selected.size?`Tải Excel (${S.selected.size} dòng đã chọn)`:`Tải Excel (${rows.length} dòng)`}</button>
       <span class="muted" style="margin-left:auto">Tổng thành tiền: <b>${num(total)}</b></span>
     </div>
     <div class="tw"><table>
@@ -661,7 +661,7 @@ function renderOrders(){
   $("#f_miss").onchange = e => { S.filters.miss = e.target.checked; S.selected.clear(); renderOrders(); };
   bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent"); bind("f_inp","inp"); bind("f_gs","gs");
   const q=$("#f_q"); q.oninput = () => { clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.q=q.value; renderOrders(); const n=$("#f_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },350); };
-  $("#main").querySelectorAll("tbody input[type=checkbox]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.id; cb.checked?S.selected.add(id):S.selected.delete(id); renderOrders(); });
+  $("#main").querySelectorAll("tbody input[type=checkbox]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.id; cb.checked?S.selected.add(id):S.selected.delete(id); keepScroll(renderOrders); });
   $("#selall").onchange = e => { rows.slice(0,1500).forEach(l => e.target.checked?S.selected.add(l.id):S.selected.delete(l.id)); renderOrders(); };
 }
 
@@ -812,7 +812,8 @@ function downloadXlsx(sheets, filename){
   sheets.forEach(([name, rows]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), name.slice(0,31)));
   XLSX.writeFile(wb, filename);
 }
-function exportLines(){ downloadXlsx([["Đơn hàng", filteredLines().map(lineToRow)]], `don-hang-${today()}.xlsx`); }
+// 30/12: có dòng tích thì chỉ xuất các dòng đã tích
+function exportLines(){ const L = S.selected.size ? S.lines.filter(l=>S.selected.has(l.id)) : filteredLines(); downloadXlsx([["Đơn hàng", L.map(lineToRow)]], `don-hang-${today()}.xlsx`); }
 
 // ===== Khách hàng =====
 function renderCustomers(){
@@ -2236,7 +2237,7 @@ function renderAcct(){
       <label>Bên xuất<select id="a_ent" ${myEnt?`disabled title="Tài khoản kế toán này chỉ được xem ${esc(myEnt)}"`:""}><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${f.aent===e?"selected":""}>${e}</option>`).join("")}</select></label>
       ${extraBar}
       <label>Tìm<input id="a_q" value="${esc(f.aq||"")}" placeholder="tên hàng, PO, số HĐ"></label>
-      <button class="b" id="a_xlsx">Tải Excel</button>
+      <button class="b" id="a_xlsx">${sel.size?`Tải Excel (${sel.size} dòng đã chọn)`:"Tải Excel"}</button>
     </div>
     <div class="bar">${actions} <span class="muted">${num(rows.length)} dòng · ${buySide?"Tiền hàng nhập":"Thành tiền"} ${num(tot)}${f.atab!=="cho"?` · VAT ${num(totVat)} · Tổng ${num(tot+totVat)}`:""}</span>${sel.size?` <span style="background:#eef4ff;border:1px solid #bcd0ff;border-radius:8px;padding:4px 10px"><b>Đã chọn ${sel.size} dòng: ${num(selTot)}</b> <label style="display:inline-flex;flex-direction:row;align-items:center;gap:4px;margin-left:8px"><input type="checkbox" id="a_onlysel" ${f.aonlysel?"checked":""}> Chỉ hiện dòng đã chọn</label> <button class="b" id="a_selclr">Bỏ chọn hết</button></span>`:""}</div>
     <div class="tw"><table><thead><tr>${cols.replace("<th></th>",`<th><input type="checkbox" id="a_all"></th>`)}</tr></thead>
@@ -2252,7 +2253,7 @@ function renderAcct(){
   $("#a_onlysel") && ($("#a_onlysel").onchange = e => { f.aonlysel = e.target.checked; re(); });
   $("#a_selclr") && ($("#a_selclr").onclick = () => { sel.clear(); f.aonlysel = false; re(); });
   $("#a_all").onchange = e => { shown.forEach(l => e.target.checked ? sel.add(l.id) : sel.delete(l.id)); re(); };
-  $("#a_xlsx").onclick = () => downloadXlsx([[ACCT_TABS.find(x=>x[0]===f.atab)[1], rows.map(l=>({
+  $("#a_xlsx").onclick = () => downloadXlsx([[ACCT_TABS.find(x=>x[0]===f.atab)[1], (sel.size?selRows:rows).map(l=>({
     "Ngày nhận":fmtD(l.order_date), "Ngày giao":fmtD(l.delivery_actual), "Khách":custOf(l.customer_id)?.code||"", "Sale":userLabel(l.sale_id), "Tên hàng xuất HĐ":l.invoice_name||"", "Tên hàng":l.item_name, "Số PO":l.po_number||"", "Bên xuất":l.invoice_entity||"",
     "ĐVT":l.unit||"", "SL":n0(l.qty), "Đơn giá":n0(l.price), "Thành tiền":n0(l.amount), "NCC":l.supplier_name||"", "Đầu vào":l.input_invoice||"", "Giá nhập":unitCost(l)||"", "Đã nhận HĐ đầu vào":l.input_received?"Có":"", "Số HĐ đầu vào":l.input_invoice_no||"", "Ngày HĐ đầu vào":fmtD(l.input_invoice_date),
     "TT khách":custPay(l), "HT thanh toán khách":l.payment_method||"", "TT NCC":suppPay(l), "Ngày trả NCC":fmtD(l.supplier_paid_date), "HT thanh toán NCC":l.supplier_payment_method||"",
