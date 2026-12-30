@@ -333,7 +333,7 @@ async function renderDelivery(){
   bind("g_sale","gsale"); bind("g_cust","gcust"); bind("g_st","gst");
   const gq=$("#g_q"); gq.oninput=()=>{ clearTimeout(gq._t); gq._t=setTimeout(()=>{ f.gq=gq.value; re(); const n=$("#g_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
   $("#main").querySelectorAll("[data-g]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.g; cb.checked?sel.add(id):sel.delete(id); keepScroll(re); });
-  $("#g_all").onchange = e => { shown.forEach(l => e.target.checked?sel.add(l.id):sel.delete(l.id)); re(); };
+  $("#g_all").onchange = e => { shown.forEach(l => e.target.checked?sel.add(l.id):sel.delete(l.id)); keepScroll(re); };
   $("#g_make") && ($("#g_make").onclick = () => {
     const ls = S.lines.filter(l=>sel.has(l.id));
     if (new Set(ls.map(l=>l.customer_id)).size > 1) return toast("Các dòng đã chọn thuộc nhiều khách. Mỗi biên bản chỉ cho 1 khách.");
@@ -662,7 +662,7 @@ function renderOrders(){
   bind("f_sale","sale"); bind("f_cust","cust"); bind("f_from","from"); bind("f_to","to"); bind("f_st","st"); bind("f_inv","inv"); bind("f_ent","ent"); bind("f_inp","inp"); bind("f_gs","gs");
   const q=$("#f_q"); q.oninput = () => { clearTimeout(q._t); q._t=setTimeout(()=>{ S.filters.q=q.value; renderOrders(); const n=$("#f_q"); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },350); };
   $("#main").querySelectorAll("tbody input[type=checkbox]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.id; cb.checked?S.selected.add(id):S.selected.delete(id); keepScroll(renderOrders); });
-  $("#selall").onchange = e => { rows.slice(0,1500).forEach(l => e.target.checked?S.selected.add(l.id):S.selected.delete(l.id)); renderOrders(); };
+  $("#selall").onchange = e => { rows.slice(0,1500).forEach(l => e.target.checked?S.selected.add(l.id):S.selected.delete(l.id)); keepScroll(renderOrders); };
 }
 
 const LINE_FIELDS = [
@@ -2252,7 +2252,7 @@ function renderAcct(){
   $("#main").querySelectorAll("[data-sel]").forEach(cb => cb.onchange = () => { const id=+cb.dataset.sel; cb.checked?sel.add(id):sel.delete(id); keepScroll(re); });
   $("#a_onlysel") && ($("#a_onlysel").onchange = e => { f.aonlysel = e.target.checked; re(); });
   $("#a_selclr") && ($("#a_selclr").onclick = () => { sel.clear(); f.aonlysel = false; re(); });
-  $("#a_all").onchange = e => { shown.forEach(l => e.target.checked ? sel.add(l.id) : sel.delete(l.id)); re(); };
+  $("#a_all").onchange = e => { shown.forEach(l => e.target.checked ? sel.add(l.id) : sel.delete(l.id)); keepScroll(re); };
   $("#a_xlsx").onclick = () => downloadXlsx([[ACCT_TABS.find(x=>x[0]===f.atab)[1], (sel.size?selRows:rows).map(l=>({
     "Ngày nhận":fmtD(l.order_date), "Ngày giao":fmtD(l.delivery_actual), "Khách":custOf(l.customer_id)?.code||"", "Sale":userLabel(l.sale_id), "Tên hàng xuất HĐ":l.invoice_name||"", "Tên hàng":l.item_name, "Số PO":l.po_number||"", "Bên xuất":l.invoice_entity||"",
     "ĐVT":l.unit||"", "SL":n0(l.qty), "Đơn giá":n0(l.price), "Thành tiền":n0(l.amount), "NCC":l.supplier_name||"", "Đầu vào":l.input_invoice||"", "Giá nhập":unitCost(l)||"", "Đã nhận HĐ đầu vào":l.input_received?"Có":"", "Số HĐ đầu vào":l.input_invoice_no||"", "Ngày HĐ đầu vào":fmtD(l.input_invoice_date),
