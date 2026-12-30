@@ -27,6 +27,7 @@ button.d{color:var(--bad)}
 button:disabled{opacity:.5;cursor:default}
 .tw{overflow:auto;max-height:calc(100vh - var(--hh,110px) - 16px);border:1px solid var(--line);border-radius:8px}
 table{border-collapse:collapse;width:100%;background:#fff}
+.stick1 th:first-child,.stick1 td:first-child{position:sticky;left:0;background:#fff;z-index:2;box-shadow:inset -1px 0 0 var(--line)}.stick1 thead th:first-child{background:#f3f4f6;z-index:3}.stick1 tfoot td:first-child{background:#f9fafb;z-index:3}
 .po{white-space:normal!important;max-width:120px;min-width:70px;word-break:break-word}
 th,td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left;vertical-align:top}
 th{background:#f3f4f6;position:sticky;top:0;font-size:12px;color:#374151;z-index:1}
@@ -2424,7 +2425,7 @@ function renderRevenue(){
 
   <div class="card"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">DOANH SỐ SALE theo khách năm ${f.ryear}</h3>
     <label>Khách<select id="r_cust" data-search>${custOptions(f.rcust, viewAll()?f.rsale:S.me.id)}</select></label></div>
-  <div class="tw"><table><thead><tr><th>Khách</th>${viewAll()?"<th>Sale</th>":""}${months.map(m=>`<th class="n">T${m.slice(5)}</th>`).join("")}<th class="n">Cả năm</th></tr></thead>
+  <div class="tw"><table class="stick1"><thead><tr><th>Khách</th>${viewAll()?"<th>Sale</th>":""}${months.map(m=>`<th class="n">T${m.slice(5)}</th>`).join("")}<th class="n">Cả năm</th></tr></thead>
   <tbody>${custRows.map(r=>`<tr><td>${esc(custOf(r.cid)?.code)}</td>${viewAll()?`<td>${esc(userLabel(custOf(r.cid)?.sale_id))}</td>`:""}${r.nets.map(v=>`<td class="n">${v?num(v):""}</td>`).join("")}<td class="n"><b>${num(Math.round(r.net))}</b></td></tr>`).join("") || `<tr><td colspan="15" class="muted">Chưa có doanh số</td></tr>`}</tbody>
   ${custRows.length>1?`<tfoot><tr><td>Tổng</td>${viewAll()?"<td></td>":""}${months.map((m,i)=>{ const v=custRows.reduce((a,r)=>a+r.nets[i],0); return `<td class="n">${v?num(v):""}</td>`; }).join("")}<td class="n">${num(Math.round(custRows.reduce((a,r)=>a+r.net,0)))}</td></tr></tfoot>`:""}</table></div></div>`;
   if ($("#r_sale")) $("#r_sale").onchange = e => { f.rsale=e.target.value; renderRevenue(); };
