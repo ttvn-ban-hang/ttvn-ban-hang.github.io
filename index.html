@@ -671,7 +671,7 @@ const LINE_FIELDS = [
   ["Giá nhập (1 đơn vị)", [["_buyfrom","Hàng mua tại *","buyfrom"],["cost_vn","Giá mua tại VN *","num"],["cost_cn_ship","Giá China - có vc","num"],["cost_cn_noship","Giá China - chưa vc","num"]]],
   ["Giao hàng", [["delivery_planned","Ngày giao dự kiến","date"],["delivery_actual","Ngày giao thực tế","date"],["shipping_method","Hình thức vc *","sel:"+SHIP_METHODS.join("|")],["goods_status","Tình trạng hàng hóa *","sel:"+GOODS_STATUS.join("|")]]],
   ["Khách hàng thanh toán", [["_custpay","Tình trạng TT khách","calc"],["payment_method","Hình thức thanh toán *","sel:"+PAY_METHODS.join("|")],["paid_date","Ngày khách TT (kế toán)","date"],["customer_status","Khách hủy đơn?","cancel"]]],
-  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["invoice_mode","Hình thức","invmode"],["invoice_entity","Bên xuất *","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
+  ["Xuất hóa đơn (trạng thái, ngày, số HĐ do kế toán cập nhật)", [["invoice_mode","Hình thức","invmode"],["invoice_entity","Bên xuất * (không lấy HĐ: công ty thu tiền)","sel:"+ENTITIES.join("|")],["invoice_status","Trạng thái","sel:Chưa xuất|Đã xuất"],["invoice_date","Ngày xuất","date"],["invoice_no","Số HĐ","text"],["vat_rate","VAT %","num"]]],
   ["Nhà cung cấp", [["supplier_name","Tên NCC *","ncc"],["supplier_eta","Ngày nhận dự kiến","date"],["supplier_received","Ngày nhận thực tế","date"],["supplier_payment_method","Hình thức TT *","sel:"+PAY_METHODS.join("|")],["_supppay","Tình trạng TT NCC","calc"],["supplier_paid_date","Ngày TT NCC (kế toán)","date"],["input_invoice","Đầu vào hóa đơn *","sel:Có|TTPC-GC|TTPC-C|Không"],["import_entity","Nhập chính ngạch cho (công ty chi trả; trống = hàng thường KCN)","sel:"+ENTITIES.join("|")]]],
   ["Chi phí khác (số tiền)", [["cost_ship_cn","Vc China","num"],["cost_ship_vn","Vc Việt Nam","num"],["cost_customs","CP hải quan/NK","num"],["cost_entrust","Phí ủy thác","num"],["cost_input","CP đầu vào","num"],["pct_internal","% nội bộ (trống = 2% thành tiền)","num"],["pct_customer","% khách hàng","num"],["send_price","GG","num"]]],
 ];
@@ -734,7 +734,7 @@ function editLine(id, after){
   const save = async (again) => {
     const o = collect();
     if (!o.order_date || !o.item_name || !o.customer_id) { $("#lerr").textContent="Cần nhập ngày nhận, khách hàng và tên hàng."; return; }
-    if (o.customer_status!=="Hủy PO" && o.invoice_mode!=="Không lấy HĐ" && !isStockCust(o.customer_id) && !("invoice_entity" in o ? o.invoice_entity : l.invoice_entity)) { $("#lerr").textContent="Cần chọn Bên xuất (công ty xuất VAT). Chỉ dòng khách Không lấy HĐ mới được để trống."; const e=$('#lf select[name=invoice_entity]'); if (e) { e.focus(); e.style.borderColor="var(--bad)"; } return; }
+    if (o.customer_status!=="Hủy PO" && !isStockCust(o.customer_id) && !("invoice_entity" in o ? o.invoice_entity : l.invoice_entity)) { $("#lerr").textContent=(("invoice_mode" in o ? o.invoice_mode : l.invoice_mode)==="Không lấy HĐ" ? "Khách không lấy HĐ: chọn ô Bên xuất là công ty THU TIỀN (TTPC hoặc TT vina) để kế toán công ty đó theo dõi." : "Cần chọn Bên xuất (công ty xuất VAT)."); const e=$('#lf select[name=invoice_entity]'); if (e) { e.focus(); e.style.borderColor="var(--bad)"; } return; }
     const src = $("#lf [name=_buyfrom]").value;
     if (src==="VN") { o.cost_cn_ship = null; o.cost_cn_noship = null; } else if (src==="China") o.cost_vn = null;
     if (o.customer_status!=="Hủy PO") {
@@ -1540,7 +1540,7 @@ function lineMissing(l){
   if (!l.supplier_name) m.push(["supplier_name","Tên NCC"]);
   if (!khoTM) { if (!l.supplier_payment_method) m.push(["supplier_payment_method","Hình thức TT NCC"]); if (!l.input_invoice) m.push(["input_invoice","Đầu vào HĐ"]); }
   if (!stock) {
-    if (l.invoice_mode!=="Không lấy HĐ" && !l.no_invoice && !l.invoice_entity) m.push(["invoice_entity","Bên xuất"]);
+    if (!l.invoice_entity) m.push(["invoice_entity", l.invoice_mode==="Không lấy HĐ"||l.no_invoice ? "Bên xuất (công ty thu tiền)" : "Bên xuất"]); // 31/12: không lấy HĐ cũng bắt buộc (công ty thu tiền)
     if (!l.shipping_method) m.push(["shipping_method","Hình thức vc"]);
     if (!l.goods_status) m.push(["goods_status","Tình trạng hàng"]);
     if (!l.payment_method) m.push(["payment_method","Hình thức TT khách"]);
