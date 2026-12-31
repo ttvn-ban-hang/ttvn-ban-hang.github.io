@@ -561,6 +561,8 @@ const isLate = l => warnBase(l) && !!l.delivery_planned && l.delivery_planned < 
 const lateDays = l => daysBetween(l.delivery_planned, today());
 const invMode = l => l.invoice_mode==="Nhờ xuất" ? "NX" : l.invoice_mode; // "Nhờ xuất" = tên cũ của NX
 const isNoVat = l => warnBase(l) && !!l.delivery_actual && !isInvoiced(l) && !l.no_invoice && l.invoice_mode!=="Không lấy HĐ" && daysBetween(l.delivery_actual, today()) >= VAT_WARN_DAYS;
+// 31/12: dòng không lấy HĐ chưa chọn công ty thu tiền (Bên xuất) -> tô màu + cảnh báo để sale bổ sung
+const isNoEnt = l => warnBase(l) && (l.no_invoice || l.invoice_mode==="Không lấy HĐ") && !l.invoice_entity;
 const noVatDays = l => daysBetween(l.delivery_actual, today());
 // Hạn thanh toán: ngày xuất HĐ + số ngày nợ (kế toán nhập). Quá hạn = chưa thanh toán mà đã qua hạn.
 const addDaysISO = (d,n) => { const t=new Date(d+"T00:00:00"); t.setDate(t.getDate()+n); return new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,10); };
@@ -572,7 +574,7 @@ function filteredLines(){
   const f = S.filters, q=(f.q||"").toLowerCase();
   const out = S.lines.filter(l =>
     (!f.sale || l.sale_id===f.sale) &&
-    (!f.warn || (f.warn==="late" ? isLate(l) : f.warn==="due" ? isOverdue(l) : isNoVat(l))) &&
+    (!f.warn || (f.warn==="late" ? isLate(l) : f.warn==="due" ? isOverdue(l) : f.warn==="noent" ? isNoEnt(l) : isNoVat(l))) &&
     (!f.cust || String(l.customer_id)===f.cust) &&
     (!f.from || l.order_date>=f.from) && (!f.to || l.order_date<=f.to) &&
     (!f.st || custPay(l)===f.st) &&
@@ -594,7 +596,7 @@ function filteredLines(){
 function setWarn(w){ const f=S.filters; S.filters = f.warn===w ? { sale:f.sale } : { sale:f.sale, warn:w }; S.selected.clear(); renderOrders(); }
 function warnBox(){
   const f=S.filters, mine = S.lines.filter(l => (viewAll()||l.sale_id===S.me.id) && (!f.sale || l.sale_id===f.sale));
-  const nLate = mine.filter(isLate).length, nVat = mine.filter(isNoVat).length, nDue = mine.filter(isOverdue).length;
+  const nLate = mine.filter(isLate).length, nVat = mine.filter(isNoVat).length, nDue = mine.filter(isOverdue).length, nEnt = mine.filter(isNoEnt).length;
   const box = (key, n, title, sub) => `<div onclick="setWarn('${key}')" title="Bấm để ${f.warn===key?"bỏ lọc":"lọc danh sách"}" style="cursor:pointer;flex:1;min-width:220px;padding:10px 14px;border-radius:10px;border:2px solid ${f.warn===key?"var(--bad)":n?"#fca5a5":"#e5e7eb"};background:${n?"#fef2f2":"#f9fafb"}">
       <div style="font-size:13px;font-weight:600;color:${n?"var(--bad)":"#6b7280"}">${title}</div>
       <div style="font-size:26px;font-weight:700;color:${n?"var(--bad)":"#6b7280"}">${num(n)} <span style="font-size:13px;font-weight:400">mã</span></div>
@@ -603,9 +605,10 @@ function warnBox(){
     ${box("late", nLate, "⚠ Giao chậm", "Quá ngày giao dự kiến mà chưa giao")}
     ${box("novat", nVat, "⚠ Đã giao "+VAT_WARN_DAYS+" ngày, chưa xuất VAT", "Tính từ ngày giao thực tế, chưa có hóa đơn")}
     ${box("due", nDue, "⚠ Quá hạn thanh toán", "Ngày xuất HĐ + số ngày nợ kế toán nhập, khách chưa thanh toán")}
+    ${nEnt||f.warn==="noent" ? box("noent", nEnt, "⚠ Không lấy HĐ, chưa chọn công ty thu tiền", "Mở dòng, chọn ô Bên xuất = công ty thu tiền (TTPC / TT vina)") : ""}
   </div>`;
 }
-const warnTag = l => (isOverdue(l) ? `<div><span class="tag bad">Quá hạn TT ${overDays(l)} ngày (hạn ${fmtD(dueDate(l))})</span></div>` : "") + (isLate(l) ? `<div><span class="tag bad">Trễ ${lateDays(l)} ngày (hẹn ${fmtD(l.delivery_planned)})</span></div>` : isNoVat(l) ? `<div><span class="tag bad">Giao ${noVatDays(l)} ngày, chưa xuất VAT</span></div>` : "");
+const warnTag = l => (isNoEnt(l) ? `<div><span class="tag bad">Không lấy HĐ: chưa chọn công ty thu tiền</span></div>` : "") + (isOverdue(l) ? `<div><span class="tag bad">Quá hạn TT ${overDays(l)} ngày (hạn ${fmtD(dueDate(l))})</span></div>` : "") + (isLate(l) ? `<div><span class="tag bad">Trễ ${lateDays(l)} ngày (hẹn ${fmtD(l.delivery_planned)})</span></div>` : isNoVat(l) ? `<div><span class="tag bad">Giao ${noVatDays(l)} ngày, chưa xuất VAT</span></div>` : "");
 function renderOrders(){
   const f=S.filters;
   const rows = filteredLines();
@@ -639,7 +642,7 @@ function renderOrders(){
         <th>Ngày nhận</th>${viewAll()?"<th>Sale</th>":""}<th>Khách</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Giá nhập</th><th class="n">Giá bán</th><th class="n">Thành tiền</th><th class="n">LN</th>${seeBuy()?`<th class="n">LN/giá mua</th>`:""}
         <th>Giao TT</th><th>TT khách</th><th>Số PO</th><th>Bên xuất</th><th>Xuất HĐ</th><th>NCC</th><th>Khách TT</th><th>CK đã trả</th><th></th></tr></thead>
       <tbody>${rows.slice(0,1500).map(l=>`
-        <tr class="${S.selected.has(l.id)?"sel":""}">
+        <tr class="${S.selected.has(l.id)?"sel":""}" ${!S.selected.has(l.id)&&isNoEnt(l)?'style="background:#fff1e6"':""}>
           <td><input type="checkbox" data-id="${l.id}" ${S.selected.has(l.id)?"checked":""}></td>
           <td>${fmtD(l.order_date)}</td>${viewAll()?`<td>${esc(userLabel(l.sale_id))}</td>`:""}
           <td>${esc(custOf(l.customer_id)?.code)}</td>
@@ -2184,7 +2187,7 @@ function renderAcct(){
     if (f.apaid!=="yes") extraBar += custDebt(rows);
     actions = canAcct() ? (f.apaid==="yes" ? `<button class="b" id="a_unpay" ${sel.size?"":"disabled"}>Bỏ đánh dấu đã thanh toán (${sel.size})</button>` : `<button class="b p" id="a_pay" ${sel.size?"":"disabled"}>Khách thanh toán / đặt cọc (${sel.size})</button>${sel.size===1&&(S.lines.find(x=>sel.has(x.id))?.cust_payments||[]).length?` <button class="b" id="a_paydel">Xóa lần trả gần nhất</button>`:""} <button class="b" id="a_backinv" ${sel.size?"":"disabled"}>Chuyển về Chờ xuất HĐ (${sel.size})</button>`) : "";
     cols = `<th></th><th>Ngày nhận</th><th>Ngày giao</th><th>Khách</th><th>Sale</th><th>Tên hàng</th><th>ĐVT</th><th class="n">SL</th><th class="n">Đơn giá</th><th class="n">Thành tiền</th><th>Hình thức TT</th><th>Ngày khách TT</th>`;
-    rows._html = l => `<tr>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${fmtD(l.delivery_actual)}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n"><b>${num(l.amount)}</b></td><td>${esc(l.payment_method||"")}</td><td>${payCell(l)}</td></tr>`;
+    rows._html = l => `<tr ${isNoEnt(l)?'style="background:#fff1e6"':""}>${ck(l)}<td>${fmtD(l.order_date)}</td><td>${fmtD(l.delivery_actual)}</td>${common(l)}<td style="white-space:normal;min-width:160px">${esc(l.item_name)}${isNoEnt(l)?`<div><span class="tag bad">Chưa chọn công ty thu tiền</span></div>`:""}</td><td>${esc(l.unit||"")}</td><td class="n">${num(l.qty)}</td><td class="n">${num(l.price)}</td><td class="n"><b>${num(l.amount)}</b></td><td>${esc(l.payment_method||"")}</td><td>${payCell(l)}</td></tr>`;
   } else if (f.atab==="dauvao") {
     const t = f.ainput || "can";
     rows = base.filter(l => { const v=(l.input_invoice||"").trim().toLowerCase(); const isPC = v.startsWith("ttpc"); if (t==="can") return v==="có"||v==="co"||isPC; if (t==="ttpc") return isPC; if (t==="ttpc-gc"||t==="ttpc-c") return v===t; if (t==="co") return v==="có"||v==="co"; return v===""||v==="không"||v==="khong"; })
