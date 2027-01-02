@@ -74,7 +74,10 @@ legend{font-size:12px;font-weight:600;color:var(--pri);padding:0 4px}
 const SUPABASE_URL = "https://cpeidiipzmletxgnmfxl.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwZWlkaWlwem1sZXR4Z25tZnhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NDQwNzcsImV4cCI6MjExMjMyMDA3N30.mOaG7sT4w-3PfhmsmB_fzMRnGBH6fLGTJFtCrX-mN88";
 const EMAIL_DOMAIN = "ttpc.app";
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// 02/01/2027: chạy trong web tổng (thư mục /tm/) thì dùng chung phiên đăng nhập web tổng; tài khoản web tổng được gắn với
+// tài khoản bán hàng qua profiles.ma_hs (máy chủ: app_uid()). Chạy ở ttvn-ban-hang.github.io thì đăng nhập như cũ.
+const IN_KHUNG = /\/tm\/(index\.html)?$/.test(location.pathname);
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, IN_KHUNG ? { auth:{ storageKey:"ttpc-khung-auth" } } : {});
 
 const CUST_STATUS = ["Công nợ","Đã có PO","Đã thanh toán","Hủy PO"];
 const PAY_METHODS = ["Tiền mặt","CK công ty","CK cá nhân"];
@@ -195,12 +198,15 @@ async function callAdmin(body){
 // ===== Khởi động =====
 async function boot(){
   const { data:{ session } } = await sb.auth.getSession();
-  if (!session) return renderLogin();
-  S.me = session.user;
-  const { data:prof } = await sb.from("profiles").select("*").eq("id", S.me.id).single();
+  if (!session) { if (IN_KHUNG) { location.href = "../?next=tm/"; return; } return renderLogin(); }
+  const { data:me } = await sb.rpc("app_me");
+  S.me = { id: me?.id || session.user.id, email: me?.email || session.user.email };
+  const { data:prof } = await sb.from("profiles").select("*").eq("id", S.me.id).maybeSingle();
   S.profile = prof;
   if (!prof || !prof.active || !prof.role) {
-    $("#app").innerHTML = `<div class="card login"><h2>Tài khoản chưa được kích hoạt</h2><p class="muted">Vui lòng liên hệ admin.</p><button class="b" onclick="logout()">Đăng xuất</button></div>`;
+    $("#app").innerHTML = IN_KHUNG
+      ? `<div class="card login"><h2>Chưa gắn tài khoản bán hàng</h2><p class="muted">Tài khoản web tổng của chị/anh chưa được gắn với tài khoản bán hàng nào. Báo admin vào Bán hàng TTVINA › Quản trị › Tài khoản, điền <b>Mã HS</b> cho đúng người.</p><a class="b" href="../">Về trang chủ web tổng</a></div>`
+      : `<div class="card login"><h2>Tài khoản chưa được kích hoạt</h2><p class="muted">Vui lòng liên hệ admin.</p><button class="b" onclick="logout()">Đăng xuất</button></div>`;
     return;
   }
   if (prof.role==="kho") { S.tab="kho"; const p = await sb.from("profiles").select("*"); S.profiles=p.data||[]; render(); return; }
@@ -278,7 +284,7 @@ async function renderLogin(){
   };
   $("#lb").onclick = go; $("#lp").onkeydown = e => { if (e.key==="Enter") go(); };
 }
-async function logout(){ await sb.auth.signOut(); location.reload(); }
+async function logout(){ await sb.auth.signOut(); if (IN_KHUNG) location.href = "../"; else location.reload(); }
 
 // ===== Giao hàng / Biên bản giao hàng =====
 const DN_HEAD = {
@@ -527,7 +533,7 @@ function render(){
   <header>
     <h1>TTVINA - BÁN HÀNG</h1>
     <nav>${tabs.map(([k,v])=>`<button class="${S.tab===k?"on":""}" onclick="S.tab='${k}';render()">${v}</button>`).join("")}</nav>
-    <div class="who">${S.profile.role==="kho"?"":`<select id="hdr_year" onchange="setFromYear(this.value)" title="Đơn hàng tải về máy từ năm nào. Mặc định năm nay và năm trước cho nhanh; chọn năm cũ hơn khi cần xem.">${(()=>{ const cy=new Date().getFullYear(); return Array.from({length:6},(_,i)=>cy-1-i).map(y=>`<option value="${y}" ${S.fromYear===y?"selected":""}>Dữ liệu từ ${y}</option>`).join("")+`<option value="0" ${S.fromYear===0?"selected":""}>Tất cả các năm</option>`; })()}</select>`}<span>${esc(S.profile.full_name)} · ${ROLES[S.profile.role]}</span><button class="b" onclick="logout()">Đăng xuất</button></div>
+    <div class="who">${S.profile.role==="kho"?"":`<select id="hdr_year" onchange="setFromYear(this.value)" title="Đơn hàng tải về máy từ năm nào. Mặc định năm nay và năm trước cho nhanh; chọn năm cũ hơn khi cần xem.">${(()=>{ const cy=new Date().getFullYear(); return Array.from({length:6},(_,i)=>cy-1-i).map(y=>`<option value="${y}" ${S.fromYear===y?"selected":""}>Dữ liệu từ ${y}</option>`).join("")+`<option value="0" ${S.fromYear===0?"selected":""}>Tất cả các năm</option>`; })()}</select>`}<span>${esc(S.profile.full_name)} · ${ROLES[S.profile.role]}</span>${IN_KHUNG?`<a class="b" href="../" title="Về trang chủ web tổng">Trang chủ</a>`:`<button class="b" onclick="logout()">Đăng xuất</button>`}</div>
   </header>
   <main id="main"></main>
   <dialog id="dlg"></dialog>`;
@@ -2769,8 +2775,8 @@ function renderAdmin(){
       <button class="b p" id="u_add">Tạo tài khoản</button>
     </div>
     <label style="flex-direction:row;align-items:center;gap:6px;margin:6px 0"><input type="checkbox" id="u_hideoff" ${S.filters.uhideoff?"checked":""}> Ẩn tài khoản đã khóa (bỏ tích Đang dùng)</label>
-    <div class="tw"><table><thead><tr><th>Họ tên</th><th title="In ở ô Phụ trách báo giá">Số di động</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Công ty (kế toán)</th><th>Đang dùng</th><th></th></tr></thead>
-    <tbody>${S.profiles.filter(p => !/\.khung@/i.test(p.email||"") && !(S.filters.uhideoff && !p.active)).map(p=>`<tr${p.active?"":' style="opacity:.55"'}><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td><input data-phone="${p.id}" value="${esc(p.phone||"")}" placeholder="0912.345.678" style="width:120px"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td>
+    <div class="tw"><table><thead><tr><th>Họ tên</th><th title="In ở ô Phụ trách báo giá">Số di động</th><th>Tên đăng nhập</th><th title="Mã HS nhân viên trên web tổng: đăng nhập web tổng sẽ vào bán hàng bằng tài khoản này">Mã HS web tổng</th><th>Vai trò</th><th>Công ty (kế toán)</th><th>Đang dùng</th><th></th></tr></thead>
+    <tbody>${S.profiles.filter(p => !/\.khung@/i.test(p.email||"") && !(S.filters.uhideoff && !p.active)).map(p=>`<tr${p.active?"":' style="opacity:.55"'}><td><input data-name="${p.id}" value="${esc(p.full_name||"")}"></td><td><input data-phone="${p.id}" value="${esc(p.phone||"")}" placeholder="0912.345.678" style="width:120px"></td><td>${esc((p.email||"").replace("@"+EMAIL_DOMAIN,""))}</td><td><input data-mahs="${p.id}" value="${esc(p.ma_hs||"")}" placeholder="HS0xx" style="width:80px"></td>
       <td><select data-role="${p.id}" ${p.id===S.me.id?"disabled":""}><option value=""></option>${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${p.role===k?"selected":""}>${v}</option>`).join("")}</select></td>
       <td>${p.role==="ketoan"?`<select data-entity="${p.id}" title="Kế toán chỉ xem được khách, NCC, đơn hàng của công ty được chọn. Cả 2: xem tất cả."><option value="">Cả 2</option>${ENTITIES.map(e=>`<option ${p.entity===e?"selected":""}>${e}</option>`).join("")}</select>`:""}</td>
       <td><input type="checkbox" data-active="${p.id}" ${p.active?"checked":""} ${p.id===S.me.id?"disabled":""}></td>
@@ -2833,9 +2839,10 @@ function renderAdmin(){
     if (ph && np) { await sb.from("profiles").update({ phone:ph }).eq("id", np.id); np.phone = ph; }
     toast(`Đã tạo tài khoản. Tên đăng nhập: ${slugUser(body.username)}`); renderAdmin();
   };
-  const upd = async (id, patch) => { const { error } = await sb.from("profiles").update(patch).eq("id",id); if (error) toast(error.message); else { toast("Đã lưu"); await loadAll(); } };
+  const upd = async (id, patch) => { const { error } = await sb.from("profiles").update(patch).eq("id",id); if (error) toast(/profiles_ma_hs_uq|duplicate/.test(error.message) ? "Mã HS này đã gắn cho tài khoản khác" : error.message); else { toast("Đã lưu"); await loadAll(); } };
   $("#main").querySelectorAll("[data-name]").forEach(i=>i.onchange=()=>upd(i.dataset.name,{full_name:i.value}));
   $("#main").querySelectorAll("[data-phone]").forEach(i=>i.onchange=()=>upd(i.dataset.phone,{phone:i.value.trim()||null}));
+  $("#main").querySelectorAll("[data-mahs]").forEach(i=>i.onchange=()=>{ const v=i.value.trim().toUpperCase(); if (v && !/^HS\d{3,4}$/.test(v)) { toast("Mã HS dạng HS005"); return; } i.value=v; upd(i.dataset.mahs,{ma_hs:v||null}); });
   $("#main").querySelectorAll("[data-role]").forEach(i=>i.onchange=()=>upd(i.dataset.role,{role:i.value||null}));
   $("#main").querySelectorAll("[data-entity]").forEach(i=>i.onchange=()=>upd(i.dataset.entity,{entity:i.value||null}));
   $("#main").querySelectorAll("[data-active]").forEach(i=>i.onchange=()=>upd(i.dataset.active,{active:i.checked}));
@@ -3207,7 +3214,7 @@ async function importCommit(){
 }
 
 
-sb.auth.onAuthStateChange((ev) => { if (ev==="SIGNED_OUT") location.reload(); });
+sb.auth.onAuthStateChange((ev) => { if (ev==="SIGNED_OUT") { if (IN_KHUNG) location.href = "../"; else location.reload(); } });
 boot();
 </script>
 </body>
